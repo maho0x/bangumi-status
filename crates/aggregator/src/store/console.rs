@@ -29,6 +29,8 @@ pub struct ProbeRow {
     pub standing: String,
     pub operator_id: Option<i64>,
     pub operator: Option<String>,
+    /// Bangumi user id the probe goes to at their next sign-in.
+    pub pending_owner_bgm_id: Option<i64>,
     pub created_at: Option<i64>,
     pub has_token: bool,
 }
@@ -342,7 +344,7 @@ impl Store {
         Ok(sqlx::query_as!(
             ProbeRow,
             r#"SELECT p.name, p.region, p.last_seen, p.protocol, p.version, p.standing, p.operator_id,
-                      o.slug AS "operator?", p.created_at,
+                      o.slug AS "operator?", p.pending_owner_bgm_id, p.created_at,
                       EXISTS (SELECT 1 FROM probe_tokens t WHERE t.probe = p.name AND t.revoked_at IS NULL) AS "has_token!"
                FROM probes p LEFT JOIN operators o ON o.id = p.operator_id
                WHERE $1::bigint IS NULL OR p.operator_id = $1
@@ -357,7 +359,7 @@ impl Store {
         Ok(sqlx::query_as!(
             ProbeRow,
             r#"SELECT p.name, p.region, p.last_seen, p.protocol, p.version, p.standing, p.operator_id,
-                      o.slug AS "operator?", p.created_at,
+                      o.slug AS "operator?", p.pending_owner_bgm_id, p.created_at,
                       EXISTS (SELECT 1 FROM probe_tokens t WHERE t.probe = p.name AND t.revoked_at IS NULL) AS "has_token!"
                FROM probes p LEFT JOIN operators o ON o.id = p.operator_id WHERE p.name = $1"#,
             name
@@ -452,11 +454,41 @@ impl Store {
         Ok(())
     }
 
+    /// Sets (or clears) a probe's owner, dropping any pending hand-over.
     pub async fn set_probe_operator(&self, name: &str, operator_id: Option<i64>) -> Result<()> {
-        sqlx::query!("UPDATE probes SET operator_id = $2 WHERE name = $1", name, operator_id)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query!(
+            "UPDATE probes SET operator_id = $2, pending_owner_bgm_id = NULL WHERE name = $1",
+            name,
+            operator_id
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(())
+    }
+
+    /// Promises a probe to a Bangumi user who has not signed in yet; it has
+    /// no owner until they do.
+    pub async fn set_probe_pending_owner(&self, name: &str, bgm_user_id: i64) -> Result<()> {
+        sqlx::query!(
+            "UPDATE probes SET operator_id = NULL, pending_owner_bgm_id = $2 WHERE name = $1",
+            name,
+            bgm_user_id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Hands an operator the probes promised to their Bangumi user id.
+    pub async fn claim_pending_probes(&self, operator_id: i64, bgm_user_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar!(
+            "UPDATE probes SET operator_id = $1, pending_owner_bgm_id = NULL
+             WHERE pending_owner_bgm_id = $2 RETURNING name",
+            operator_id,
+            bgm_user_id
+        )
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// The Telegram chat of a probe's operator, unless muted or unlinked.

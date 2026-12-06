@@ -121,14 +121,25 @@ pub async fn callback(State(app): State<Arc<App>>, headers: HeaderMap, Query(q):
     res
 }
 
-async fn sign_in(app: &App, user: &super::oauth::User, now: i64) -> anyhow::Result<crate::store::OperatorRow> {
-    if let Some(op) = app.store.operator_by_bgm(user.id).await? {
-        app.store.touch_operator(op.id, &user.username, &user.nickname, now).await?;
-        return Ok(op);
+/// The operator behind a Bangumi sign-in, registered on first sight. Probes
+/// an admin promised to this Bangumi user become theirs here.
+pub async fn sign_in(app: &App, user: &super::oauth::User, now: i64) -> anyhow::Result<crate::store::OperatorRow> {
+    let op = match app.store.operator_by_bgm(user.id).await? {
+        Some(op) => {
+            app.store.touch_operator(op.id, &user.username, &user.nickname, now).await?;
+            op
+        }
+        None => {
+            let slug = probes::assign_slug(app, &user.username, user.id).await?;
+            let op = app.store.insert_operator(user.id, &user.username, &user.nickname, &slug, now).await?;
+            tracing::info!(operator = slug, bgm_user = user.id, "operator registered");
+            op
+        }
+    };
+    let claimed = app.store.claim_pending_probes(op.id, user.id).await?;
+    if !claimed.is_empty() {
+        tracing::info!(operator = op.slug, probes = claimed.join(","), "pre-assigned probes claimed");
     }
-    let slug = probes::assign_slug(app, &user.username, user.id).await?;
-    let op = app.store.insert_operator(user.id, &user.username, &user.nickname, &slug, now).await?;
-    tracing::info!(operator = slug, bgm_user = user.id, "operator registered");
     Ok(op)
 }
 
@@ -276,26 +287,30 @@ pub async fn admin_update_probe(
         if let Some(who) = b.operator.as_deref().map(str::trim) {
             // Owners are named by Bangumi user id: the one identity every
             // operator has, unlike slugs, which are only probe-name prefixes.
-            let op = match who {
-                "" => None,
-                who => {
-                    let Some(bgm_id) = who.parse::<i64>().ok().filter(|id| *id > 0) else {
-                        return Ok(Some(error(StatusCode::BAD_REQUEST, "请填运营者的 Bangumi 数字 ID")));
-                    };
-                    match app.store.operator_by_bgm(bgm_id).await? {
-                        Some(op) => Some(op),
-                        None => {
-                            return Ok(Some(error(
-                                StatusCode::BAD_REQUEST,
-                                "这个 Bangumi ID 还不是运营者：对方需要先用 Bangumi 登录一次控制台",
-                            )));
-                        }
+            // Someone who has not signed in yet gets the probe when they do.
+            if who.is_empty() {
+                app.store.set_probe_operator(&name, None).await?;
+                tracing::info!(probe = name, by = s.op.slug, "probe released");
+            } else {
+                let Some(bgm_id) = who.parse::<i64>().ok().filter(|id| *id > 0) else {
+                    return Ok(Some(error(StatusCode::BAD_REQUEST, "请填运营者的 Bangumi 数字 ID")));
+                };
+                match app.store.operator_by_bgm(bgm_id).await? {
+                    Some(op) => {
+                        app.store.set_probe_operator(&name, Some(op.id)).await?;
+                        tracing::info!(probe = name, operator = op.slug, by = s.op.slug, "probe operator changed");
+                    }
+                    None => {
+                        app.store.set_probe_pending_owner(&name, bgm_id).await?;
+                        tracing::info!(
+                            probe = name,
+                            bgm_user = bgm_id,
+                            by = s.op.slug,
+                            "probe promised to a future operator"
+                        );
                     }
                 }
-            };
-            app.store.set_probe_operator(&name, op.as_ref().map(|o| o.id)).await?;
-            let operator = op.as_ref().map_or("", |o| o.slug.as_str());
-            tracing::info!(probe = name, operator, by = s.op.slug, "probe operator changed");
+            }
         }
         anyhow::Ok(None)
     };

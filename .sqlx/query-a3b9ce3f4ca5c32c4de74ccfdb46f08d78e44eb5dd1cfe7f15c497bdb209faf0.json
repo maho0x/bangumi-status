@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE probes SET operator_id = $2 WHERE name = $1",
+  "query": "UPDATE probes SET operator_id = $2, pending_owner_bgm_id = NULL WHERE name = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "adb50d3be2c1611d2770bd8d977d739c0f1896e9d4edb710ac587459586b02e5"
+  "hash": "a3b9ce3f4ca5c32c4de74ccfdb46f08d78e44eb5dd1cfe7f15c497bdb209faf0"
 }

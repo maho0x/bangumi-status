@@ -31,6 +31,8 @@ pub mod oauth;
 pub mod probes;
 pub mod seal;
 
+pub use api::sign_in;
+
 const SESSION_COOKIE: &str = "bgs_session";
 const STATE_COOKIE: &str = "bgs_oauth_state";
 const SESSION_TTL: i64 = 30 * 86_400;

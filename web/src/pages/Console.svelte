@@ -137,8 +137,11 @@
     act(() => api("POST", `/api/console/admin/probes/${encodeURIComponent(name)}`, body));
   // Owners are named by Bangumi user id; slugs are only probe-name prefixes.
   const ownerOf = (slug?: string) => (slug ? operators.find((o) => o.slug === slug) : undefined);
-  const assign = (name: string, current?: OperatorEntry) => {
-    const id = prompt(`把 ${name} 交给哪个运营者？填对方的 Bangumi 数字 ID（对方需要先登录过控制台），留空表示收回。`, current ? String(current.bgm_user_id) : "");
+  const assign = (name: string, current?: number) => {
+    const id = prompt(
+      `把 ${name} 交给谁？填对方的 Bangumi 数字 ID。对方还没登录过控制台的话，会在他第一次登录时自动归到他名下。留空表示收回。`,
+      current ? String(current) : "",
+    );
     if (id !== null) updateProbe(name, { operator: id.trim() });
   };
   const setOperator = (o: OperatorEntry, status: string) => {
@@ -354,8 +357,14 @@
                     {#each p.issues as i}<div class="issue">{REASON[i.reason] ?? i.reason} · {i.component}</div>{/each}
                   </td>
                   <td>
-                    <button class="link-btn" type="button" onclick={() => assign(p.name, owner)}>
-                      {owner ? `${owner.nickname || owner.slug} · ${owner.bgm_user_id}` : (p.operator ?? "（未认领）")}
+                    <button class="link-btn" type="button" onclick={() => assign(p.name, owner?.bgm_user_id ?? p.pending_owner)}>
+                      {#if owner}
+                        {owner.nickname || owner.slug} · {owner.bgm_user_id}
+                      {:else if p.pending_owner}
+                        待 {p.pending_owner} 登录
+                      {:else}
+                        {p.operator ?? "（未认领）"}
+                      {/if}
                     </button>
                   </td>
                   <td class="num">{seen(p)}{p.protocol === 1 ? " · v1" : p.version ? ` · ${p.version}` : ""}</td>

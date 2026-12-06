@@ -204,6 +204,10 @@ standing: string,
  */
 operator?: string, 
 /**
+ * Bangumi user id the probe goes to when they first sign in (admins only).
+ */
+pending_owner?: number, 
+/**
  * Share of the last day's checks that agreed with the other probes.
  */
 agreement?: number, agreement_checks: number, issues: Array<ProbeIssue>, 
@@ -248,8 +252,8 @@ builtin: boolean, };
 
 export type ProbeUpdate = { standing?: string, 
 /**
- * Hand a probe to an operator, named by their Bangumi user id; empty
- * releases it.
+ * Hand a probe to an operator, named by their Bangumi user id (someone
+ * who has not signed in yet gets it when they do); empty releases it.
  */
 operator?: string, };
 

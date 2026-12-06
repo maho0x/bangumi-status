@@ -158,6 +158,7 @@ pub fn to_console(app: &App, p: ProbeRow, now: i64) -> ConsoleProbe {
         version: p.version,
         standing: p.standing,
         operator: p.operator,
+        pending_owner: p.pending_owner_bgm_id,
         has_token: p.has_token,
     }
 }

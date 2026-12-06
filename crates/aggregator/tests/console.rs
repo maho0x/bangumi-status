@@ -12,7 +12,8 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode};
 use bgs_aggregator::auth::hash_token;
 use bgs_aggregator::config::Config;
-use bgs_aggregator::console::{bot, oauth::OAuth, probes};
+use bgs_aggregator::console::oauth::{OAuth, User};
+use bgs_aggregator::console::{self, bot, probes};
 use bgs_aggregator::http::{self, App};
 use bgs_aggregator::monitor::Monitor;
 use bgs_aggregator::status::StatusService;
@@ -209,17 +210,31 @@ async fn operators_manage_their_probes() {
         let body = serde_json::json!({ "operator": who });
         write("POST", "/api/console/admin/probes/bob-osaka", "sa", Some(ORIGIN), body)
     };
-    let owner_of = async |name: &str| store.probe_row(name).await.unwrap().unwrap().operator_id;
+    let owner_of = async |name: &str| {
+        let p = store.probe_row(name).await.unwrap().unwrap();
+        (p.operator_id, p.pending_owner_bgm_id)
+    };
     assert_eq!(send(&router, owner("1")).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(owner_of("bob-osaka").await, Some(alice.id));
-    for bad in ["bob", "999", "-2"] {
+    assert_eq!(owner_of("bob-osaka").await, (Some(alice.id), None));
+    for bad in ["bob", "-2", "1.5"] {
         assert_eq!(send(&router, owner(bad)).await.0, StatusCode::BAD_REQUEST, "{bad}");
     }
-    assert_eq!(owner_of("bob-osaka").await, Some(alice.id), "a refused owner changes nothing");
+    assert_eq!(owner_of("bob-osaka").await, (Some(alice.id), None), "a refused owner changes nothing");
+    // Someone who never signed in: promised, and theirs at first sign-in.
+    assert_eq!(send(&router, owner("999")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(owner_of("bob-osaka").await, (None, Some(999)));
+    let (_, body) = send(&router, get("/api/console/admin/probes", "sa")).await;
+    let listed: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(listed.iter().find(|p| p.name == "bob-osaka").unwrap().pending_owner, Some(999));
+    let dave = User { id: 999, username: "dave".into(), nickname: "Dave".into() };
+    let dave = console::sign_in(&app, &dave, now).await.unwrap();
+    assert_eq!(owner_of("bob-osaka").await, (Some(dave.id), None), "claimed at first sign-in");
     assert_eq!(send(&router, owner("")).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(owner_of("bob-osaka").await, None, "empty releases");
+    assert_eq!(owner_of("bob-osaka").await, (None, None), "empty releases");
+    assert_eq!(send(&router, owner("999")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(owner_of("bob-osaka").await, (Some(dave.id), None), "existing operators get it at once");
     assert_eq!(send(&router, owner(" 2 ")).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(owner_of("bob-osaka").await, Some(bob.id));
+    assert_eq!(owner_of("bob-osaka").await, (Some(bob.id), None));
 
     // Telegram linking: no bot running → unavailable; then a one-time code.
     let link = || write("POST", "/api/console/telegram/link", "sb", Some(ORIGIN), serde_json::json!({}));

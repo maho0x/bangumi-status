@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.name, p.region, p.last_seen, p.protocol, p.version, p.standing, p.operator_id,\n                      o.slug AS \"operator?\", p.created_at,\n                      EXISTS (SELECT 1 FROM probe_tokens t WHERE t.probe = p.name AND t.revoked_at IS NULL) AS \"has_token!\"\n               FROM probes p LEFT JOIN operators o ON o.id = p.operator_id WHERE p.name = $1",
+  "query": "SELECT p.name, p.region, p.last_seen, p.protocol, p.version, p.standing, p.operator_id,\n                      o.slug AS \"operator?\", p.pending_owner_bgm_id, p.created_at,\n                      EXISTS (SELECT 1 FROM probe_tokens t WHERE t.probe = p.name AND t.revoked_at IS NULL) AS \"has_token!\"\n               FROM probes p LEFT JOIN operators o ON o.id = p.operator_id WHERE p.name = $1",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,17 @@
       },
       {
         "ordinal": 8,
+        "name": "pending_owner_bgm_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "pending_owner_bgm_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Int8",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "has_token!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -124,8 +135,9 @@
       true,
       true,
       true,
+      true,
       null
     ]
   },
-  "hash": "509639fcb83d53319da3aa7209ecd87451b64700178d13e6c5614bd601ef6c33"
+  "hash": "29a99acb25738ec6e99394309573d7cf5a71b25212086421de2107885b421f16"
 }
