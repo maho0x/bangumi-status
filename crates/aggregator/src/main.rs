@@ -14,7 +14,7 @@ use bgs_aggregator::http::{self, App};
 use bgs_aggregator::monitor::{Monitor, TICK_S};
 use bgs_aggregator::status::StatusService;
 use bgs_aggregator::store::{self, Store};
-use bgs_aggregator::{config, console, now};
+use bgs_aggregator::{config, console, notify, now, wiki};
 
 /// How long raw checks are kept; incident history outlives them.
 const RETENTION_S: i64 = 35 * 86_400;
@@ -74,6 +74,20 @@ async fn run(args: Args) -> Result<()> {
     if let Some(url) = cfg.probe_release_url.clone() {
         let client = bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, true)?;
         tokio::spawn(bgs_aggregator::release::run(app.clone(), url, client));
+    }
+    match &cfg.bangumi_cookie {
+        Some(cookie) => {
+            let client = bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, false)?;
+            let (url, every) = (cfg.wiki_stats_url.clone(), cfg.wiki_stats_interval);
+            tokio::spawn(wiki::stats(store.clone(), client, url, cookie.clone(), every));
+        }
+        None => tracing::info!("wiki stats scraper disabled: BGM_COOKIE or BGM_COOKIE_JSON is required"),
+    }
+    if app.notifier.has(notify::ONEBOT) && cfg.onebot_group_id.is_some() {
+        let client = bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, false)?;
+        let (url, every) = (cfg.wiki_topics_url.clone(), cfg.wiki_topics_interval);
+        tokio::spawn(wiki::topics(store.clone(), client, url, every, app.notifier.clone()));
+        tracing::info!(interval_s = every.as_secs(), "wiki topics watcher enabled");
     }
     if let Err(err) = console::reload_catalog(&app).await {
         tracing::warn!(err = format!("{err:#}"), "loading error signatures; using the built-in catalog");

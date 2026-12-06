@@ -22,9 +22,11 @@ pub struct OnlinePoint {
     pub peak: Option<i64>,
 }
 
-/// One daily row scraped from chii.in/wiki/stats.
+/// One daily row scraped from chii.in/wiki/stats. Missing counters read as
+/// zero, as they did in Go.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(default)]
 pub struct WikiStatsPoint {
     pub title: String,
     pub date: String,

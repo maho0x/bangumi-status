@@ -12,6 +12,7 @@ pub mod notify;
 pub mod release;
 pub mod status;
 pub mod store;
+pub mod wiki;
 
 /// Wall-clock unix seconds.
 pub fn now() -> i64 {
