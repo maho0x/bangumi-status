@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.id, o.bgm_user_id, o.username, o.nickname, o.slug, o.status, o.telegram_chat_id, o.muted, o.share_oauth\n             FROM sessions s JOIN operators o ON o.id = s.operator_id\n             WHERE s.token_hash = $1 AND s.expires_at > $2 AND o.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bgm_user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "bgm_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "nickname",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "nickname"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "telegram_chat_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "telegram_chat_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "muted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "muted"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "share_oauth",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "share_oauth"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "82240d537c1327f292feeb4ac86752244c07695305bb5e1ee83a015708c9a847"
+}

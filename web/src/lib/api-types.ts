@@ -162,3 +162,96 @@ standing?: string, };
 export type Overall = { status: Status, message: string, updated_at: number, components: Array<ComponentStatus>, probes: Array<Probe>, online?: Array<OnlinePoint>, };
 
 export type ReactionCount = { emoji_id: number, count: number, mine: boolean, };
+
+export type Operator = { id: number, bgm_user_id: number, slug: string, username: string, nickname: string, 
+/**
+ * `active` or `disabled`.
+ */
+status: string, admin: boolean, telegram_linked: boolean, muted: boolean, share_oauth: boolean, };
+
+export type Me = { operator: Operator, 
+/**
+ * The server holds a usable OAuth token for this operator, so
+ * `share_oauth` can take effect.
+ */
+oauth_stored: boolean, 
+/**
+ * The Telegram bot to link, when one is running.
+ */
+bot_username?: string, max_probes: number, 
+/**
+ * Where probes report to.
+ */
+agg_url: string, };
+
+export type ProbeIssue = { component: string, 
+/**
+ * `credential`: its credential is refused while other probes succeed.
+ */
+reason: string, };
+
+export type ConsoleProbe = { name: string, region: string, 
+/**
+ * Unix seconds; 0 before the first report.
+ */
+last_seen: number, online: boolean, protocol?: number, version?: string, 
+/**
+ * `active`, `probation` or `disabled`.
+ */
+standing: string, 
+/**
+ * Owner's slug; absent for legacy probes nobody claimed.
+ */
+operator?: string, 
+/**
+ * Share of the last day's checks that agreed with the other probes.
+ */
+agreement?: number, agreement_checks: number, issues: Array<ProbeIssue>, 
+/**
+ * The probe holds a console-issued token.
+ */
+has_token: boolean, };
+
+export type NewProbe = { 
+/**
+ * Becomes `<slug>-<suffix>`.
+ */
+suffix: string, 
+/**
+ * ISO 3166-1 alpha-2.
+ */
+region: string, };
+
+export type IssuedToken = { probe: string, region: string, token: string, 
+/**
+ * `KEY=value` lines for the probe's environment file.
+ */
+env: string, docker: string, };
+
+export type Settings = { muted?: boolean, share_oauth?: boolean, };
+
+export type LinkCode = { code: string, link?: string, expires_at: number, };
+
+export type SignatureEntry = { name: string, 
+/**
+ * `html`, `json` or `all`.
+ */
+applies: string, 
+/**
+ * Case-insensitive substrings that must all appear.
+ */
+all: Array<string>, 
+/**
+ * Built in; cannot be removed.
+ */
+builtin: boolean, };
+
+export type ProbeUpdate = { standing?: string, 
+/**
+ * Hand a probe to an operator (by slug); empty releases it.
+ */
+operator?: string, };
+
+export type OperatorEntry = { id: number, bgm_user_id: number, slug: string, nickname: string, status: string, probes: number, telegram_linked: boolean, created_at: number, };
+
+export type OutboxEntry = { id: number, channel: string, op: string, state: string, text: string, created_at: number, sent_at?: number, error?: string, attempts: number, };

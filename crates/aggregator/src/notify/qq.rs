@@ -138,7 +138,7 @@ impl Transport for Official {
     /// A 401 is retried once with a fresh token, and a rejected quote is
     /// resent unquoted, so neither a revoked token nor a stale reference costs
     /// an alert. Transport errors are not retried: the message may be out.
-    async fn send(&self, text: &str, reply_to: Option<&str>) -> Sent {
+    async fn send(&self, _to: Option<&str>, text: &str, reply_to: Option<&str>) -> Sent {
         let mut r = self.send_once(text, reply_to).await;
         if let Err(CallError::Api { status, .. }) = &r {
             if *status == 401 {

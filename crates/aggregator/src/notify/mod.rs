@@ -41,6 +41,8 @@ pub const TELEGRAM: &str = "telegram";
 pub const QQ: &str = "qq";
 pub const ONEBOT: &str = "onebot";
 pub const ADMIN: &str = "admin";
+/// Direct messages to operators; each row names its chat.
+pub const DM: &str = "dm";
 
 /// The outcome of posting a message.
 #[derive(Debug)]
@@ -69,7 +71,8 @@ pub trait Transport: Send + Sync + 'static {
     /// where a duplicate is worse than a gap say no.
     const RETRY_INTERRUPTED: bool;
 
-    fn send(&self, text: &str, reply_to: Option<&str>) -> impl Future<Output = Sent> + Send;
+    /// Posts `text`, to chat `to` on channels that serve many chats.
+    fn send(&self, to: Option<&str>, text: &str, reply_to: Option<&str>) -> impl Future<Output = Sent> + Send;
 
     fn edit(&self, _msg: &str, _text: &str) -> impl Future<Output = Edited> + Send {
         async { Edited::Failed("this chat cannot edit messages".into()) }
@@ -98,7 +101,7 @@ impl Notifier {
         Ok(id)
     }
 
-    fn wake(&self, channel: &str) {
+    pub fn wake(&self, channel: &str) {
         if let Some(w) = self.wakes.get(channel) {
             w.notify_one();
         }
@@ -112,6 +115,7 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
     let bot = cfg.telegram_token.as_ref().map(|t| telegram::Bot::new(http.clone(), t));
     let channel_chat = bot.clone().zip(cfg.telegram_chat_id.clone()).map(|(b, c)| Arc::new(b.chat(c, true)));
     let admin_chat = bot.clone().zip(cfg.admin_chat_id.clone()).map(|(b, c)| Arc::new(b.chat(c, false)));
+    let dm_chat = bot.clone().filter(|_| cfg.console_enabled()).map(|b| Arc::new(b.chat(String::new(), false)));
     let (official_alerts, onebot_alerts) = cfg.qq_alert_paths();
     let official = official_alerts.then(|| {
         Arc::new(qq::Official::new(
@@ -136,6 +140,7 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
         (QQ, official.is_some()),
         (ONEBOT, cfg.onebot_ready()),
         (ADMIN, admin_chat.is_some()),
+        (DM, dm_chat.is_some()),
     ] {
         if on {
             wakes.insert(name, Arc::new(Notify::new()));
@@ -187,6 +192,11 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
         tokio::spawn(outbox::run(store.clone(), ADMIN, chat, wake(ADMIN), dry));
         tokio::spawn(admin::run(store.clone(), monitor.clone(), notifier.clone()));
         tracing::info!(mode, "admin notices enabled");
+    }
+    if let Some(chat) = dm_chat {
+        tokio::spawn(outbox::run(store.clone(), DM, chat, wake(DM), dry));
+        tokio::spawn(admin::run_dm(store.clone(), monitor.clone(), notifier.clone()));
+        tracing::info!(mode, "operator direct messages enabled");
     }
     Ok(notifier)
 }

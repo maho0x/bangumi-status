@@ -6,17 +6,17 @@
   import Status from "./pages/Status.svelte";
   import History from "./pages/History.svelte";
 
-  // Three paths share this app; the server answers every unknown path with it.
+  // Four paths share this app; the server answers every unknown path with it.
   // There is no client-side navigation, so the route is read once.
-  type Route = "status" | "stats" | "history";
+  type Route = "status" | "stats" | "history" | "console";
   const route: Route = (
-    { "/stats": "stats", "/history": "history" } as Record<string, Route>
+    { "/stats": "stats", "/history": "history", "/console": "console" } as Record<string, Route>
   )[location.pathname.replace(/\/+$/, "")] ?? "status";
 
   let subscribing = $state(false);
 </script>
 
-<main class="container" class:wide={route === "stats"}>
+<main class="container" class:wide={route === "stats" || route === "console"}>
   <Header {route} onsubscribe={() => (subscribing = true)} />
   {#if route === "stats"}
     {#await import("./pages/Stats.svelte") then { default: Stats }}
@@ -24,6 +24,10 @@
     {/await}
   {:else if route === "history"}
     <History />
+  {:else if route === "console"}
+    {#await import("./pages/Console.svelte") then { default: Console }}
+      <Console />
+    {/await}
   {:else}
     <Status />
   {/if}

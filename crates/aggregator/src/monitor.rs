@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
-use bgs_core::engine::{ComponentEngine, Event, EventKind, Incident, Params, Replay, Standing};
+use bgs_core::engine::{ComponentEngine, CredState, Event, EventKind, Incident, Params, Replay, Standing};
 use bgs_core::evidence::Evidence;
 use bgs_core::target::{self, ComponentKey};
 use bgs_proto::api::ProbeView;
@@ -172,6 +172,19 @@ impl Monitor {
             let _ = self.events.send(Arc::new(stored.clone()));
         }
         Ok(stored)
+    }
+
+    /// Components on which the engine stopped trusting a probe's
+    /// credential, so its votes there are set aside.
+    pub fn probe_issues(&self, probe: &str) -> Vec<(String, &'static str)> {
+        let engines = self.engines.lock().expect("engines lock");
+        target::ALL
+            .iter()
+            .filter(|t| {
+                engines.get(&t.key()).and_then(|e| e.credential(probe)).is_some_and(|c| c.state == CredState::Invalid)
+            })
+            .map(|t| (t.label.to_string(), "credential"))
+            .collect()
     }
 
     /// The live view of every monitored component, in UI order.

@@ -1,0 +1,246 @@
+//! The Telegram bot's private-chat commands for operators. It long-polls
+//! `getUpdates`, so only one aggregator per bot token may run it (it is off
+//! under `NOTIFY_DRY_RUN`, which a shadow instance uses).
+//!
+//! Replies go straight to the Bot API rather than through the outbox: some
+//! carry probe tokens, which must never be stored.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bgs_core::notify::format::{html_escape, moment};
+use serde_json::{Value, json};
+
+use super::probes;
+use crate::auth::hash_token;
+use crate::http::App;
+use crate::notify::telegram::{Bot, CallError};
+use crate::now;
+use crate::store::OperatorRow;
+
+pub async fn run(app: Arc<App>, bot: Bot) {
+    loop {
+        match bot.call("getMe", &json!({})).await {
+            Ok(me) => {
+                if let Some(u) = me["username"].as_str() {
+                    let _ = app.console.bot_username.set(u.to_string());
+                    tracing::info!(bot = u, "telegram bot commands enabled");
+                }
+                break;
+            }
+            Err(err) => {
+                tracing::warn!(%err, "telegram getMe failed");
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        }
+    }
+    let commands = json!({
+        "scope": { "type": "all_private_chats" },
+        "commands": [
+            { "command": "probes", "description": "我的探针" },
+            { "command": "new", "description": "新建探针：/new <名称> <地区>" },
+            { "command": "rotate", "description": "重新签发令牌：/rotate <名称>" },
+            { "command": "remove", "description": "停用探针：/remove <名称>" },
+            { "command": "mute", "description": "暂停通知" },
+            { "command": "unmute", "description": "恢复通知" },
+            { "command": "help", "description": "帮助" },
+        ],
+    });
+    if let Err(err) = bot.call("setMyCommands", &commands).await {
+        tracing::warn!(%err, "telegram setMyCommands failed");
+    }
+
+    let mut offset = 0i64;
+    loop {
+        let body = json!({ "offset": offset, "timeout": 50, "allowed_updates": ["message"] });
+        match bot.call_within("getUpdates", &body, Duration::from_secs(65)).await {
+            Ok(Value::Array(updates)) => {
+                for u in updates {
+                    offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                    let m = &u["message"];
+                    let (Some(chat), Some(text)) = (m["chat"]["id"].as_i64(), m["text"].as_str()) else { continue };
+                    if m["chat"]["type"] != "private" {
+                        continue;
+                    }
+                    let reply = respond(&app, &chat.to_string(), text).await;
+                    let msg = json!({
+                        "chat_id": chat,
+                        "text": reply,
+                        "parse_mode": "HTML",
+                        "link_preview_options": { "is_disabled": true },
+                    });
+                    if let Err(err) = bot.call("sendMessage", &msg).await {
+                        tracing::warn!(%err, "telegram bot reply failed");
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(CallError::Api { code: 409, description, .. }) => {
+                tracing::warn!(
+                    description,
+                    "telegram getUpdates conflict: another consumer or a webhook holds this bot"
+                );
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            Err(err) => {
+                tracing::warn!(%err, "telegram getUpdates failed");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
+}
+
+/// `/cmd@bot arg…` → `("cmd", [arg…])`.
+pub fn parse(text: &str) -> Option<(String, Vec<&str>)> {
+    let mut words = text.split_whitespace();
+    let cmd = words.next()?.strip_prefix('/')?;
+    let cmd = cmd.split('@').next().unwrap_or_default().to_ascii_lowercase();
+    Some((cmd, words.collect()))
+}
+
+fn help(app: &App) -> String {
+    format!(
+        "<b>Bangumi Status 探针机器人</b>\n\
+         在 {}/console 用 Bangumi 账号登录，点「绑定 Telegram」，再把 <code>/start 绑定码</code> 发给我。\n\n\
+         绑定后可用：\n\
+         /probes — 我的探针\n\
+         /new 名称 地区 — 新建探针，例如 <code>/new tokyo jp</code>\n\
+         /rotate 名称 — 重新签发令牌（旧令牌立即失效）\n\
+         /remove 名称 — 停用探针\n\
+         /mute、/unmute — 暂停、恢复通知\n\
+         /unlink — 解除绑定",
+        html_escape(&app.cfg.public_url)
+    )
+}
+
+/// The reply (HTML) to one private message.
+pub async fn respond(app: &App, chat: &str, text: &str) -> String {
+    let Some((cmd, args)) = parse(text) else { return help(app) };
+    match cmd.as_str() {
+        "start" if args.len() == 1 => return link(app, chat, args[0]).await,
+        "start" | "help" => return help(app),
+        _ => {}
+    }
+    let op = match app.store.operator_by_chat(chat).await {
+        Ok(Some(op)) if op.status == "active" => op,
+        Ok(Some(_)) => return "这个运营者账号已被停用。".into(),
+        Ok(None) => return format!("这个聊天还没有绑定运营者。\n\n{}", help(app)),
+        Err(err) => {
+            tracing::error!(err = format!("{err:#}"), "bot operator lookup");
+            return "内部错误，请稍后再试。".into();
+        }
+    };
+    match command(app, &op, chat, &cmd, &args).await {
+        Ok(reply) => reply,
+        Err(e) => {
+            if let probes::Error::Internal(err) = &e {
+                tracing::error!(err = format!("{err:#}"), cmd, "bot command");
+            }
+            html_escape(&e.to_string())
+        }
+    }
+}
+
+async fn link(app: &App, chat: &str, code: &str) -> String {
+    let r = async {
+        let Some(id) = app.store.take_link_code(&hash_token(&code.to_ascii_uppercase()), now()).await? else {
+            return anyhow::Ok("绑定码无效或已过期，请在控制台重新获取。".to_string());
+        };
+        app.store.link_telegram(id, chat).await?;
+        let slug = app.store.operator(id).await?.map(|o| o.slug).unwrap_or_default();
+        tracing::info!(operator = slug, "telegram chat linked");
+        Ok(format!(
+            "已绑定运营者 <b>{}</b>。探针离线、凭证失效、版本过旧和试用期结束时，我会在这里通知你。发送 /probes 查看探针。",
+            html_escape(&slug)
+        ))
+    };
+    r.await.unwrap_or_else(|err| {
+        tracing::error!(err = format!("{err:#}"), "bot link");
+        "内部错误，请稍后再试。".into()
+    })
+}
+
+async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&str]) -> Result<String, probes::Error> {
+    let usage = |u: &str| Err(probes::Error::Invalid(format!("用法：{u}")));
+    Ok(match (cmd, args) {
+        ("probes", _) => list(app, op).await?,
+        ("new", [suffix, region]) => issued("已创建探针", &probes::create(app, op, suffix, region).await?),
+        ("new", _) => return usage("/new 名称 地区，例如 /new tokyo jp"),
+        ("rotate", [name]) => issued("已重新签发令牌，旧令牌已失效。探针", &probes::rotate(app, op, name).await?),
+        ("rotate", _) => return usage("/rotate 名称"),
+        ("remove", [name]) => {
+            let name = probes::retire(app, op, name).await?;
+            format!(
+                "已停用探针 <code>{}</code>，它的令牌已吊销，历史数据保留。用 /rotate 可以重新启用。",
+                html_escape(&name)
+            )
+        }
+        ("remove", _) => return usage("/remove 名称"),
+        ("mute" | "unmute", _) => {
+            let muted = cmd == "mute";
+            app.store.update_operator_settings(op.id, Some(muted), None).await?;
+            if muted { "已暂停通知。发送 /unmute 恢复。" } else { "已恢复通知。" }.into()
+        }
+        ("unlink", _) => {
+            app.store.unlink_telegram(chat).await?;
+            "已解除绑定，不会再收到通知。".into()
+        }
+        _ => help(app),
+    })
+}
+
+fn issued(what: &str, t: &bgs_proto::console::IssuedToken) -> String {
+    format!(
+        "{what} <code>{}</code>。令牌只显示这一次，请妥善保存（也可以删掉这条消息）。\n\n环境变量：\n<pre>{}</pre>\nDocker：\n<pre>{}</pre>\n新探针先进入试用期：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。",
+        html_escape(&t.probe),
+        html_escape(t.env.trim_end()),
+        html_escape(&t.docker)
+    )
+}
+
+async fn list(app: &App, op: &OperatorRow) -> Result<String, probes::Error> {
+    let now = now();
+    let rows = app.store.console_probes(Some(op.id)).await?;
+    if rows.is_empty() {
+        return Ok("还没有探针。用 /new 名称 地区 新建一个。".into());
+    }
+    let mut out = format!("<b>{}</b> 的探针：\n", html_escape(&op.slug));
+    for p in rows {
+        let p = probes::to_console(app, p, now);
+        let seen = match (p.last_seen, p.online) {
+            (0, _) => "尚未上报".to_string(),
+            (_, true) => "在线".to_string(),
+            (t, false) => format!("离线，最后上报 {}", moment(t, now)),
+        };
+        let standing = match p.standing.as_str() {
+            "probation" => " · 试用期",
+            "disabled" => " · 已停用",
+            _ => "",
+        };
+        let version = p.version.map(|v| format!(" · v{v}")).unwrap_or_default();
+        let agree = p.agreement.map(|a| format!(" · 一致率 {:.1}%", a * 100.0)).unwrap_or_default();
+        out += &format!(
+            "\n• <code>{}</code> [{}] {seen}{standing}{}{agree}",
+            html_escape(&p.name),
+            html_escape(&p.region),
+            html_escape(&version)
+        );
+        for i in p.issues.iter().filter(|i| i.reason == "credential") {
+            out += &format!("\n  ⚠️ 凭证失效：{}", html_escape(&i.component));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_parse() {
+        assert_eq!(parse("/new tokyo jp"), Some(("new".into(), vec!["tokyo", "jp"])));
+        assert_eq!(parse("/Probes@bgm_status_bot"), Some(("probes".into(), vec![])));
+        assert_eq!(parse("hello"), None);
+        assert_eq!(parse("   "), None);
+    }
+}

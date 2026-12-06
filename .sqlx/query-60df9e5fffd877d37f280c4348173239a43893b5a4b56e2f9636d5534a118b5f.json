@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO probes (name, region, last_seen, standing, operator_id, created_at)\n             VALUES ($1, $2, 0, 'probation', $3, $4) ON CONFLICT (name) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "60df9e5fffd877d37f280c4348173239a43893b5a4b56e2f9636d5534a118b5f"
+}

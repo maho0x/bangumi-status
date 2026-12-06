@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE operators SET telegram_chat_id = NULL WHERE telegram_chat_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35b13fd9c3c20b05f041d11ce05f5a32a004a3f5d89534eb764503121ff7e6ef"
+}

@@ -10,6 +10,8 @@
       <span aria-hidden="true">·</span>
       <a href="/api/feed.atom" class="link">{t("atom_feed")}</a>
       <span aria-hidden="true">·</span>
+      <a href="/console" class="link">{t("probe_console")}</a>
+      <span aria-hidden="true">·</span>
       <a href="https://github.com/maho0x/bangumi-status" class="link" target="_blank" rel="noopener">GitHub</a>
     </p>
     <button class="lang" type="button" aria-label="Switch language" onclick={toggleLang}>

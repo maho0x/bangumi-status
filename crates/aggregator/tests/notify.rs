@@ -195,7 +195,7 @@ async fn outbox_retries_dedupes_and_dry_runs() {
 async fn transport_errors_are_classified() {
     // Nothing listens here: the request never leaves, so it is retryable.
     let chat = Bot::new(client(), "TOKEN").with_base("http://127.0.0.1:9").chat("C".into(), true);
-    match chat.send("x", None).await {
+    match chat.send(None, "x", None).await {
         Sent::Retry(err, None) => assert!(!err.contains("TOKEN"), "bot token leaked into {err:?}"),
         other => panic!("{other:?}"),
     }

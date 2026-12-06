@@ -86,6 +86,7 @@ pub async fn step(
 fn message(channel: &str, o: Out) -> NewMessage {
     NewMessage {
         channel: channel.into(),
+        chat: None,
         msg: Some(o.msg),
         op: match o.op {
             Op::Send => "send",

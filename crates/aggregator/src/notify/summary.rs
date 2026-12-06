@@ -58,7 +58,7 @@ pub async fn pinned(store: Store, status: Arc<StatusService>, chat: Arc<Chat>, d
                 }
             }
         }
-        match chat.send(&text, None).await {
+        match chat.send(None, &text, None).await {
             Sent::Ok(id) => {
                 chat.pin(&id).await;
                 if let Err(err) = store.set_config(PINNED_KEY, &id).await {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, channel, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,\n                      ref AS \"ref\", error, sent_at\n               FROM notify_outbox WHERE channel = $1 AND state = 'pending' ORDER BY id LIMIT 1",
+  "query": "SELECT id, channel, chat, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,\n                      ref AS \"ref\", error, sent_at\n               FROM notify_outbox ORDER BY id DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "chat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "chat"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "msg",
         "type_info": "Int8",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "op",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "reply_msg",
         "type_info": "Int8",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "reply_ext",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "text",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "state",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "attempts",
         "type_info": "Int4",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "next_try",
         "type_info": "Int8",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "ref",
         "type_info": "Text",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "sent_at",
         "type_info": "Int8",
         "origin": {
@@ -160,12 +171,13 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
       false,
       false,
+      true,
       true,
       false,
       true,
@@ -180,5 +192,5 @@
       true
     ]
   },
-  "hash": "83798548d83e681aa60434f5bd1b9322cd3aefdb16ed13c8fb57c53d45d6f4b7"
+  "hash": "8388a1b88794d018b2c9fe7abee390b5c8d870079ba9d588b508f4a7673f08bc"
 }

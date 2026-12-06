@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod cache;
 pub mod config;
+pub mod console;
 pub mod http;
 pub mod monitor;
 pub mod net;

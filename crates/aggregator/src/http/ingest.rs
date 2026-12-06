@@ -180,8 +180,13 @@ pub async fn plan(State(app): State<Arc<App>>, headers: HeaderMap, Query(q): Que
         (_, Some(p)) if grant.allows(&p) => p,
         _ => return text(StatusCode::BAD_REQUEST, "missing or unauthorized ?probe="),
     };
-    let _ = probe;
-    json("no-store", &build_plan(&app))
+    let mut plan = build_plan(&app);
+    // Only console-issued tokens name exactly one probe; shared legacy
+    // secrets never receive an operator's OAuth token.
+    if matches!(grant, Grant::Probe(_)) {
+        plan.bearer = app.console.bearer_for(&app.store, &probe).await;
+    }
+    json("no-store", &plan)
 }
 
 /// The plan every probe gets. `rev` hashes everything but the per-probe

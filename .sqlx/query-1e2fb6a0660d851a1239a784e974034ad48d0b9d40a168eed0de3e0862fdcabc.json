@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO notify_outbox (channel, msg, op, reply_msg, reply_ext, text, dedupe_key, event_id, created_at)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n           ON CONFLICT (channel, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING\n           RETURNING id",
+  "query": "INSERT INTO notify_outbox (channel, msg, op, reply_msg, reply_ext, text, dedupe_key, event_id, created_at, chat)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n           ON CONFLICT (channel, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING\n           RETURNING id",
   "describe": {
     "columns": [
       {
@@ -25,12 +25,13 @@
         "Text",
         "Text",
         "Int8",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "507f8b967c9bbac69b0131776ae5bb4de7c31871f72ff8f33f557bac1d3d0324"
+  "hash": "1e2fb6a0660d851a1239a784e974034ad48d0b9d40a168eed0de3e0862fdcabc"
 }

@@ -14,7 +14,7 @@ use bgs_aggregator::http::{self, App};
 use bgs_aggregator::monitor::{Monitor, TICK_S};
 use bgs_aggregator::status::StatusService;
 use bgs_aggregator::store::{self, Store};
-use bgs_aggregator::{config, now};
+use bgs_aggregator::{config, console, now};
 
 /// How long raw checks are kept; incident history outlives them.
 const RETENTION_S: i64 = 35 * 86_400;
@@ -74,6 +74,29 @@ async fn run(args: Args) -> Result<()> {
     if let Some(url) = cfg.probe_release_url.clone() {
         let client = bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, true)?;
         tokio::spawn(bgs_aggregator::release::run(app.clone(), url, client));
+    }
+    if let Err(err) = console::reload_catalog(&app).await {
+        tracing::warn!(err = format!("{err:#}"), "loading error signatures; using the built-in catalog");
+    }
+    if cfg.console_enabled() {
+        if cfg.app_secret_key.is_none() {
+            tracing::warn!(
+                "APP_SECRET_KEY unset: operators' OAuth tokens are not kept, so they cannot be shared with probes"
+            );
+        }
+        console::jobs::spawn(app.clone());
+        match (&cfg.telegram_token, cfg.telegram_bot_commands, cfg.notify_dry_run) {
+            (Some(token), true, false) => {
+                let bot = bgs_aggregator::notify::telegram::Bot::new(
+                    bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, false)?,
+                    token,
+                );
+                tokio::spawn(console::bot::run(app.clone(), bot));
+            }
+            (Some(_), true, true) => tracing::info!("telegram bot commands off under NOTIFY_DRY_RUN"),
+            _ => {}
+        }
+        tracing::info!(admins = cfg.admin_bgm_user_ids.len(), "operator console enabled");
     }
 
     let addr = listen_addr(&cfg.addr)?;

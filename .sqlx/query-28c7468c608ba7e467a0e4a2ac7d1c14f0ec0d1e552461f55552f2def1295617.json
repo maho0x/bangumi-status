@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE probe_tokens SET revoked_at = $2 WHERE probe = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28c7468c608ba7e467a0e4a2ac7d1c14f0ec0d1e552461f55552f2def1295617"
+}

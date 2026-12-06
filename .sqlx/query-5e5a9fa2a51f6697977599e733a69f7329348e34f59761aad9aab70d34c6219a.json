@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tg_link_codes WHERE code_hash = $1 AND expires_at > $2 RETURNING operator_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "operator_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tg_link_codes",
+            "name": "operator_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e5a9fa2a51f6697977599e733a69f7329348e34f59761aad9aab70d34c6219a"
+}

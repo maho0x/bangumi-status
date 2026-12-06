@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, applies, all_of FROM signatures ORDER BY name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signatures",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "applies",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signatures",
+            "name": "applies"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "all_of",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "signatures",
+            "name": "all_of"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "76cbe5cf56c4e20d8bf0a8bab0d23bd1546d2adce50284307199338a71717e51"
+}

@@ -64,7 +64,15 @@ pub struct Config {
     /// URL of the newest signed probe release manifest (JSON
     /// `bgs_proto::v2::Release`), offered to probes for self-update.
     pub probe_release_url: Option<String>,
+    /// Probe image shown in console install commands.
+    pub probe_image: String,
+    /// Live (not disabled) probes an operator may register.
+    pub max_probes_per_operator: i64,
+    /// Answer operators' private commands to the Telegram bot.
+    pub telegram_bot_commands: bool,
 }
+
+pub const DEFAULT_PROBE_IMAGE: &str = "ghcr.io/maho0x/bangumi-status-probe:latest";
 
 /// `QQ_ALERT_VIA`. The official bot and the OneBot account usually serve the
 /// same group, so by default only one of them announces. As before, the
@@ -81,6 +89,11 @@ pub enum QqAlertVia {
 }
 
 impl Config {
+    /// Operators can sign in and register probes.
+    pub fn console_enabled(&self) -> bool {
+        self.oauth_client_id.is_some() && self.oauth_client_secret.is_some()
+    }
+
     /// OneBot can post to a group.
     pub fn onebot_ready(&self) -> bool {
         self.onebot_url.is_some() && self.onebot_token.is_some() && self.onebot_group_id.is_some()
@@ -166,6 +179,13 @@ impl Config {
                 }
             },
             probe_release_url: var("PROBE_RELEASE_URL"),
+            probe_image: var("PROBE_IMAGE").unwrap_or_else(|| DEFAULT_PROBE_IMAGE.into()),
+            max_probes_per_operator: match var("MAX_PROBES_PER_OPERATOR") {
+                None => 5,
+                Some(v) => v.parse().context("MAX_PROBES_PER_OPERATOR must be a number")?,
+            },
+            telegram_bot_commands: var("TELEGRAM_BOT_COMMANDS")
+                .is_none_or(|v| !matches!(v.as_str(), "0" | "false" | "no")),
         };
         c.validate_onebot()
     }
@@ -209,8 +229,11 @@ impl Config {
         if self.admin_chat_id.is_some() && self.telegram_token.is_none() {
             bail!("TELEGRAM_BOT_TOKEN is required with TELEGRAM_ADMIN_CHAT_ID");
         }
-        if self.ingest_secret.is_none() && self.token_prefixes.is_empty() {
-            bail!("INGEST_SECRET or INGEST_SECRETS env var is required");
+        if self.ingest_secret.is_none() && self.token_prefixes.is_empty() && !self.console_enabled() {
+            bail!("INGEST_SECRET or INGEST_SECRETS (or the BGM_OAUTH_* console) is required");
+        }
+        if self.oauth_client_id.is_some() != self.oauth_client_secret.is_some() {
+            bail!("BGM_OAUTH_CLIENT_ID and BGM_OAUTH_CLIENT_SECRET go together");
         }
         if self.db_dsn.is_empty() {
             bail!("DB_DSN env var or --db-dsn flag is required");

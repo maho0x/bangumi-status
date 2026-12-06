@@ -71,8 +71,13 @@ impl Bot {
     }
 
     pub async fn call(&self, method: &str, body: &Value) -> Result<Value, CallError> {
+        self.call_within(method, body, Duration::from_secs(15)).await
+    }
+
+    /// [`Bot::call`] with its own deadline (long polling).
+    pub async fn call_within(&self, method: &str, body: &Value, timeout: Duration) -> Result<Value, CallError> {
         let url = format!("{}/bot{}/{method}", self.base, self.token);
-        let resp = self.http.post(url).json(body).timeout(Duration::from_secs(15)).send().await.map_err(|e| {
+        let resp = self.http.post(url).json(body).timeout(timeout).send().await.map_err(|e| {
             if e.is_connect() { CallError::Unsent(describe(e)) } else { CallError::Unknown(describe(e)) }
         })?;
         let status = resp.status();
@@ -107,9 +112,9 @@ pub struct Chat {
 }
 
 impl Chat {
-    fn message(&self, text: &str) -> Value {
+    fn message(&self, to: Option<&str>, text: &str) -> Value {
         let mut body = json!({
-            "chat_id": self.chat_id,
+            "chat_id": to.unwrap_or(&self.chat_id),
             "text": text,
             "link_preview_options": { "is_disabled": true },
         });
@@ -138,8 +143,8 @@ impl Transport for Chat {
     // A duplicate alert in a public channel is better than a missing one.
     const RETRY_INTERRUPTED: bool = true;
 
-    async fn send(&self, text: &str, reply_to: Option<&str>) -> Sent {
-        let mut body = self.message(text);
+    async fn send(&self, to: Option<&str>, text: &str, reply_to: Option<&str>) -> Sent {
+        let mut body = self.message(to, text);
         if let Some(id) = reply_to.and_then(|r| r.parse::<i64>().ok()) {
             body["reply_parameters"] = json!({ "message_id": id, "allow_sending_without_reply": true });
         }
@@ -158,7 +163,7 @@ impl Transport for Chat {
 
     async fn edit(&self, msg: &str, text: &str) -> Edited {
         let Ok(id) = msg.parse::<i64>() else { return Edited::Gone };
-        let mut body = self.message(text);
+        let mut body = self.message(None, text);
         body["message_id"] = id.into();
         match self.bot.call("editMessageText", &body).await {
             Ok(_) => Edited::Ok,

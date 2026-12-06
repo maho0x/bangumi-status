@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 mod checks;
+mod console;
 mod incidents;
 mod kv;
 mod outbox;
@@ -18,6 +19,7 @@ mod state;
 mod wiki;
 
 pub use checks::CheckRow;
+pub use console::{OperatorRow, ProbeRow, SealedTokens, SignatureRow, WatchedProbe};
 pub use incidents::IncidentRow;
 pub use outbox::{NewMessage, OutboxRow};
 pub use probes::ProbeMeta;

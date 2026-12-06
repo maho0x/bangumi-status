@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.name, p.last_seen, p.version, p.protocol, o.telegram_chat_id AS \"chat!\"\n               FROM probes p JOIN operators o ON o.id = p.operator_id\n               WHERE p.standing <> 'disabled' AND o.telegram_chat_id IS NOT NULL AND NOT o.muted AND o.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "last_seen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "last_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "protocol",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "chat!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "telegram_chat_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a797b70ff5b081bbf0b118ba69ade57a6a727b6ec73629982e2be878d5ca5b8d"
+}

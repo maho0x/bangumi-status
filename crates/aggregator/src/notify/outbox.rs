@@ -98,7 +98,7 @@ pub async fn deliver<T: Transport>(store: &Store, t: &T, row: &OutboxRow, dry_ru
     if !T::RETRY_INTERRUPTED {
         store.mark_sending(row.id).await?;
     }
-    match t.send(&row.text, reply.as_deref()).await {
+    match t.send(row.chat.as_deref(), &row.text, reply.as_deref()).await {
         Sent::Ok(r) => {
             tracing::info!(channel, id = row.id, msg = r, "message sent");
             store.settle(row.id, "sent", Some(&r), None, now).await

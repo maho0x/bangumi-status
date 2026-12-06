@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.name, p.region, p.last_seen, p.protocol, p.version, p.standing, p.operator_id,\n                      o.slug AS \"operator?\", p.created_at,\n                      EXISTS (SELECT 1 FROM probe_tokens t WHERE t.probe = p.name AND t.revoked_at IS NULL) AS \"has_token!\"\n               FROM probes p LEFT JOIN operators o ON o.id = p.operator_id\n               WHERE $1::bigint IS NULL OR p.operator_id = $1\n               ORDER BY p.standing = 'disabled', p.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "region",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_seen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "last_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "protocol",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "standing",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "standing"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "operator_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "operator_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "operator?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "probes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "has_token!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "62e3f8e2992af28bd8dfbd2165728998d96a16dd07bf2439cce3f33806d6c4ca"
+}

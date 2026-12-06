@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signatures (name, applies, all_of, created_by, created_at) VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (name) DO UPDATE SET applies = EXCLUDED.applies, all_of = EXCLUDED.all_of",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d9d0644a007d27647133a3266bc708f642754d5474bf9ad2fb217c9a6d367183"
+}

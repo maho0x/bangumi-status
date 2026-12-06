@@ -10,6 +10,8 @@ use super::Store;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewMessage {
     pub channel: String,
+    /// The chat, for channels that post to many (direct messages).
+    pub chat: Option<String>,
     pub msg: Option<i64>,
     /// `send` or `edit`.
     pub op: &'static str,
@@ -37,6 +39,7 @@ impl NewMessage {
 pub struct OutboxRow {
     pub id: i64,
     pub channel: String,
+    pub chat: Option<String>,
     pub msg: Option<i64>,
     pub op: String,
     pub reply_msg: Option<i64>,
@@ -103,7 +106,7 @@ impl Store {
     pub async fn next_outbox(&self, channel: &str) -> Result<Option<OutboxRow>> {
         Ok(sqlx::query_as!(
             OutboxRow,
-            r#"SELECT id, channel, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,
+            r#"SELECT id, channel, chat, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,
                       ref AS "ref", error, sent_at
                FROM notify_outbox WHERE channel = $1 AND state = 'pending' ORDER BY id LIMIT 1"#,
             channel
@@ -115,7 +118,7 @@ impl Store {
     pub async fn recent_outbox(&self, limit: i64) -> Result<Vec<OutboxRow>> {
         Ok(sqlx::query_as!(
             OutboxRow,
-            r#"SELECT id, channel, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,
+            r#"SELECT id, channel, chat, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,
                       ref AS "ref", error, sent_at
                FROM notify_outbox ORDER BY id DESC LIMIT $1"#,
             limit
@@ -210,8 +213,8 @@ impl Store {
 
 async fn insert<'e>(ex: impl sqlx::PgExecutor<'e>, m: &NewMessage, now: i64) -> Result<Option<i64>> {
     Ok(sqlx::query_scalar!(
-        r#"INSERT INTO notify_outbox (channel, msg, op, reply_msg, reply_ext, text, dedupe_key, event_id, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        r#"INSERT INTO notify_outbox (channel, msg, op, reply_msg, reply_ext, text, dedupe_key, event_id, created_at, chat)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (channel, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
            RETURNING id"#,
         m.channel,
@@ -222,7 +225,8 @@ async fn insert<'e>(ex: impl sqlx::PgExecutor<'e>, m: &NewMessage, now: i64) -> 
         m.text,
         m.dedupe_key,
         m.event_id,
-        now
+        now,
+        m.chat
     )
     .fetch_optional(ex)
     .await?)

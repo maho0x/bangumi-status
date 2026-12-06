@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE operators SET muted = COALESCE($2, muted), share_oauth = COALESCE($3, share_oauth) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7834e9377ad81d1ce52dbc3b4c0e994846ba91e2339a1c8157a4388bf5d7cf91"
+}

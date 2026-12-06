@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.telegram_chat_id AS \"chat!\" FROM probes p JOIN operators o ON o.id = p.operator_id\n               WHERE p.name = $1 AND o.telegram_chat_id IS NOT NULL AND NOT o.muted AND o.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chat!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "operators",
+            "name": "telegram_chat_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6f543566999cd357eab303670a8a7ae1069dada77bde5c791cc308663c319bd5"
+}

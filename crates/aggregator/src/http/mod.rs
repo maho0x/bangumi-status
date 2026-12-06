@@ -18,6 +18,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::auth::IngestAuth;
 use crate::cache::{RateLimiter, TtlMap};
 use crate::config::Config;
+use crate::console::Console;
 use crate::monitor::Monitor;
 use crate::notify::{self, Notifier};
 use crate::status::StatusService;
@@ -39,6 +40,7 @@ pub struct App {
     pub status: Arc<StatusService>,
     pub notifier: Arc<Notifier>,
     pub auth: IngestAuth,
+    pub console: Console,
     /// Error-page signatures, extendable at runtime.
     pub catalog: RwLock<Catalog>,
     /// Newest signed probe release, offered in plans.
@@ -71,6 +73,7 @@ impl App {
         last_online: i32,
     ) -> Arc<Self> {
         let auth = IngestAuth::new(cfg.ingest_secret.clone(), cfg.token_prefixes.clone(), store.clone());
+        let console = Console::new(&cfg);
         Arc::new(Self {
             cfg,
             store,
@@ -78,6 +81,7 @@ impl App {
             status,
             notifier,
             auth,
+            console,
             catalog: RwLock::new(Catalog::default()),
             release: RwLock::new(None),
             refresh: Notify::new(),
@@ -111,6 +115,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/reactions", get(events::reactions).post(events::react))
         .route("/api/events", get(events::events))
         .route("/api/qqbot/callback", post(notify::qq::callback).layer(DefaultBodyLimit::max(64 << 10)))
+        .merge(crate::console::router().layer(DefaultBodyLimit::max(64 << 10)))
         .route("/api/{*rest}", axum::routing::any(|| async { StatusCode::NOT_FOUND }));
     api.fallback(spa::serve)
         .with_state(app)

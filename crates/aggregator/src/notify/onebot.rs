@@ -97,7 +97,7 @@ impl Transport for OneBot {
     // A timed-out send may still be delivered: never risk a duplicate.
     const RETRY_INTERRUPTED: bool = false;
 
-    async fn send(&self, text: &str, reply_to: Option<&str>) -> Sent {
+    async fn send(&self, _to: Option<&str>, text: &str, reply_to: Option<&str>) -> Sent {
         let Some(group) = self.group_id else { return Sent::Failed("ONEBOT_GROUP_ID is not configured".into()) };
         let mut message = Vec::new();
         if let Some(r) = reply_to {
