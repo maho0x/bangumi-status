@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO incidents (domain, kind, start_ts, end_ts, status, peak_down, peak_total, type, reason, resolved_ts, source)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'engine')\nON CONFLICT (domain, kind, start_ts) DO UPDATE SET\n  end_ts = EXCLUDED.end_ts, status = EXCLUDED.status, peak_down = EXCLUDED.peak_down,\n  peak_total = EXCLUDED.peak_total, type = EXCLUDED.type, reason = EXCLUDED.reason,\n  resolved_ts = EXCLUDED.resolved_ts, source = 'engine'\nWHERE incidents.source <> 'engine' OR incidents.type IS NOT DISTINCT FROM EXCLUDED.type",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int4",
+        "Int4",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d97785b0afac0abd1bb0f4afb68b252b549835ca28ffe39d26f947f661e7da88"
+}

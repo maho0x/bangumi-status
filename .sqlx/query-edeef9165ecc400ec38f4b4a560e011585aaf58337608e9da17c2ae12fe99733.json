@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT (ts_min / $2) * $2 AS \"ts!\", ROUND(AVG(count))::int AS \"count!\", MIN(count) AS low, MAX(count) AS peak FROM (\n  SELECT ts_min, count, LAG(count) OVER w AS prev, LEAD(count) OVER w AS next\n  FROM online_counts WHERE ts_min >= $1 WINDOW w AS (ORDER BY ts_min)) z\nWHERE prev IS NULL OR next IS NULL OR NOT (count::numeric > prev * 1.5 AND count::numeric > next * 1.5)\nGROUP BY 1 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "low",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "peak",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "edeef9165ecc400ec38f4b4a560e011585aaf58337608e9da17c2ae12fe99733"
+}

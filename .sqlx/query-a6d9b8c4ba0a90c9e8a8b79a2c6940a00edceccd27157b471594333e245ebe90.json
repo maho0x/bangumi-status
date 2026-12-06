@@ -1,0 +1,132 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT domain, kind, start_ts, end_ts, status, peak_down, peak_total, type, reason,\n       (resolved_ts IS NULL AND source = 'engine') AS \"ongoing!\"\nFROM incidents WHERE start_ts >= $1 AND start_ts < $2\nORDER BY start_ts DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domain",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "domain"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "start_ts",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "start_ts"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "end_ts",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "end_ts"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "peak_down",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "peak_down"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "peak_total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "peak_total"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "incidents",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "ongoing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "a6d9b8c4ba0a90c9e8a8b79a2c6940a00edceccd27157b471594333e245ebe90"
+}

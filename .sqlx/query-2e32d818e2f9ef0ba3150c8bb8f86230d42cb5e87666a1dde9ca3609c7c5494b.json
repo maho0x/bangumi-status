@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO probes (name, region, last_seen, protocol, version, build, standing, created_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $3)\nON CONFLICT (name) DO UPDATE SET region = EXCLUDED.region, last_seen = EXCLUDED.last_seen,\n  protocol = EXCLUDED.protocol, version = COALESCE(EXCLUDED.version, probes.version),\n  build = COALESCE(EXCLUDED.build, probes.build)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int2",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e32d818e2f9ef0ba3150c8bb8f86230d42cb5e87666a1dde9ca3609c7c5494b"
+}

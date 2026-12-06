@@ -12,6 +12,7 @@
 pub mod cst;
 pub mod engine;
 pub mod evidence;
+pub mod region;
 pub mod target;
 pub mod uptime;
 

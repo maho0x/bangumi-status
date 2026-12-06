@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT MIN(c.relname::text) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid\n               WHERE i.inhparent = 'checks'::regclass AND c.relname ~ '^checks_[0-9]{8}$'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "21ee832fe17e928cfb02aa3ab60aae9b9003f06cd8ee0256a12167e250a5c2a5"
+}

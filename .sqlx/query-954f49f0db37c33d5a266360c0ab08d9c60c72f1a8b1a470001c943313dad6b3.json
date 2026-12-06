@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE incidents SET resolved_ts = GREATEST($4, start_ts), end_ts = GREATEST($4, start_ts)\n               WHERE domain = $1 AND kind = $2 AND start_ts = $3 AND resolved_ts IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "954f49f0db37c33d5a266360c0ab08d9c60c72f1a8b1a470001c943313dad6b3"
+}

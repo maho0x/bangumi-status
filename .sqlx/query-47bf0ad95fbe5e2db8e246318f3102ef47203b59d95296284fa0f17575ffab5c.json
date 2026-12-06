@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO checks (ts, probe, region, domain, kind, status, latency_ms, http_code, err,\n                    source, evidence, signature, ttfb_ms, probe_version, cred_fp)\nSELECT * FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[],\n                     $8::int[], $9::text[], $10::smallint[], $11::text[], $12::text[], $13::int[], $14::text[],\n                     $15::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "Int4Array",
+        "TextArray",
+        "Int2Array",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47bf0ad95fbe5e2db8e246318f3102ef47203b59d95296284fa0f17575ffab5c"
+}

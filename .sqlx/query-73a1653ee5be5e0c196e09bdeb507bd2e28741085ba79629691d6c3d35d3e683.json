@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT domain AS \"domain!\", kind AS \"kind!\", (ts / 60) * 60 AS \"minute!\",\n       COUNT(*) FILTER (WHERE status = 'down') AS \"down!\",\n       COUNT(*) FILTER (WHERE status = 'degraded') AS \"degrade!\"\nFROM checks\nWHERE ts >= $1 AND region <> 'cn' AND status IN ('down', 'degraded')\nGROUP BY 1, 2, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domain!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "checks",
+            "name": "domain"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "checks",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "minute!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "down!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "degrade!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "73a1653ee5be5e0c196e09bdeb507bd2e28741085ba79629691d6c3d35d3e683"
+}

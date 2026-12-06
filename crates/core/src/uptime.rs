@@ -58,6 +58,38 @@ pub fn strip(days: u32, now: i64, windows: &[Window], counts: &BTreeMap<i64, Day
     (buckets, overall)
 }
 
+/// One minute's failed checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BadMinute {
+    /// Start of the minute (unix seconds, multiple of 60).
+    pub minute: i64,
+    pub down: i64,
+    pub degrade: i64,
+}
+
+/// Builds per-day counts from conclusive-check totals (keyed by CST day
+/// start) and failed checks per minute. Failures count only in minutes that
+/// overlap an incident window, so the tooltip never reports failures on a day
+/// the component was up.
+pub fn day_counts(totals: &BTreeMap<i64, i64>, bad: &[BadMinute], windows: &[Window]) -> BTreeMap<i64, DayCounts> {
+    let merged = merge(windows);
+    let mut out: BTreeMap<i64, DayCounts> =
+        totals.iter().map(|(day, total)| (*day, DayCounts { total: *total, ..DayCounts::default() })).collect();
+    for b in bad {
+        // The last merged window starting before the minute ends.
+        let i = merged.partition_point(|w| w.start < b.minute + 60);
+        let inside = i > 0 && merged[i - 1].end >= b.minute;
+        if !inside {
+            continue;
+        }
+        if let Some(c) = out.get_mut(&cst::day_start(b.minute)) {
+            c.down += b.down;
+            c.degrade += b.degrade;
+        }
+    }
+    out
+}
+
 /// Merges overlapping windows (ignoring severity) so no second is counted
 /// twice.
 fn merge(windows: &[Window]) -> Vec<Window> {
@@ -76,6 +108,24 @@ fn merge(windows: &[Window]) -> Vec<Window> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_count_only_inside_windows() {
+        let day = 1_796_486_400;
+        // Starts mid-minute, like an engine incident opened by a check at :30.
+        let windows = [Window { start: day + 3570, end: day + 7200, status: Status::Down }];
+        let totals = BTreeMap::from([(day, 1000)]);
+        let bad = [
+            BadMinute { minute: day + 600, down: 1, degrade: 0 }, // lone probe, no incident
+            BadMinute { minute: day + 3480, down: 7, degrade: 0 }, // the minute before
+            BadMinute { minute: day + 3540, down: 2, degrade: 0 }, // the minute holding the start
+            BadMinute { minute: day + 5400, down: 5, degrade: 1 },
+            BadMinute { minute: day + 7200, down: 3, degrade: 0 }, // the end second
+            BadMinute { minute: day + 7260, down: 9, degrade: 9 }, // after
+        ];
+        let c = day_counts(&totals, &bad, &windows);
+        assert_eq!(c[&day], DayCounts { total: 1000, down: 10, degrade: 1 });
+    }
 
     #[test]
     fn time_weighted_and_overlap_safe() {

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reactions (emoji_id, user_id, ip, count) VALUES ($1, $2, $3, 1)\n               ON CONFLICT (emoji_id, user_id)\n               DO UPDATE SET count = reactions.count + 1, created_at = NOW(), ip = EXCLUDED.ip",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78dacc1efd7d6b5b1fb30878ec4426b427b9119843de1d16d796408320bfe7bc"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE coverage_gaps SET end_ts = $3 WHERE domain = $1 AND kind = $2 AND end_ts IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "021034f2a2b487c6d642e62be54661a5656fe9c2d5e8a43715cc40b8cf78b51c"
+}

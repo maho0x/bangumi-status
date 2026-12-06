@@ -1,0 +1,285 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT day::text AS \"date!\", title, ts, register_total, collection_total, topic_total, reply_total,\n  collection_1, collection_2, collection_3, collection_4, collection_5, topic_1, topic_2, topic_7,\n  reply_1, reply_2, reply_3, reply_4, reply_5, reply_6, reply_7, reply_8\nFROM wiki_stats_daily ORDER BY day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "date!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ts",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "register_total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "register_total"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "collection_total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_total"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "topic_total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "topic_total"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reply_total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_total"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "collection_1",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_1"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "collection_2",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_2"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "collection_3",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_3"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "collection_4",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_4"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "collection_5",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "collection_5"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "topic_1",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "topic_1"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "topic_2",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "topic_2"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "topic_7",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "topic_7"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "reply_1",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_1"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "reply_2",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_2"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "reply_3",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_3"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "reply_4",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_4"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "reply_5",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_5"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "reply_6",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_6"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "reply_7",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_7"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "reply_8",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "wiki_stats_daily",
+            "name": "reply_8"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6ed913f00a53b681a6039672ad985d3eee441120a41a7a67a5c32e9c9b34ebab"
+}

@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ts_min AS \"ts!\", viewers AS \"count!\", NULL::int AS low, NULL::int AS peak\n                   FROM traffic_samples WHERE ts_min >= $1 ORDER BY ts_min",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "traffic_samples",
+            "name": "ts_min"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "traffic_samples",
+            "name": "viewers"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "low",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "peak",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "41c2b33bd9c3a161f5a96fd59772dd8d181d445d5212a5d35d70bd39bddb5e0c"
+}

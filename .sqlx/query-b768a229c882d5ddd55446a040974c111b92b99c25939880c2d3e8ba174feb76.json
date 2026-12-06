@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO wiki_stats_daily (day, title, ts, register_total, collection_total, topic_total, reply_total,\n  collection_1, collection_2, collection_3, collection_4, collection_5, topic_1, topic_2, topic_7,\n  reply_1, reply_2, reply_3, reply_4, reply_5, reply_6, reply_7, reply_8, raw, updated_at)\nVALUES ($1::text::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)\nON CONFLICT (day) DO UPDATE SET title = EXCLUDED.title, ts = EXCLUDED.ts,\n  register_total = EXCLUDED.register_total, collection_total = EXCLUDED.collection_total,\n  topic_total = EXCLUDED.topic_total, reply_total = EXCLUDED.reply_total,\n  collection_1 = EXCLUDED.collection_1, collection_2 = EXCLUDED.collection_2, collection_3 = EXCLUDED.collection_3,\n  collection_4 = EXCLUDED.collection_4, collection_5 = EXCLUDED.collection_5,\n  topic_1 = EXCLUDED.topic_1, topic_2 = EXCLUDED.topic_2, topic_7 = EXCLUDED.topic_7,\n  reply_1 = EXCLUDED.reply_1, reply_2 = EXCLUDED.reply_2, reply_3 = EXCLUDED.reply_3, reply_4 = EXCLUDED.reply_4,\n  reply_5 = EXCLUDED.reply_5, reply_6 = EXCLUDED.reply_6, reply_7 = EXCLUDED.reply_7, reply_8 = EXCLUDED.reply_8,\n  raw = EXCLUDED.raw, updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b768a229c882d5ddd55446a040974c111b92b99c25939880c2d3e8ba174feb76"
+}

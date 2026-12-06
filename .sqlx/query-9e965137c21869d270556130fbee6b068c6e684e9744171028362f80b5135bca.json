@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nWITH child_rels AS (SELECT inhrelid AS oid FROM pg_inherits WHERE inhparent = 'checks'::regclass),\nrels AS (SELECT oid FROM child_rels UNION ALL SELECT 'checks'::regclass WHERE NOT EXISTS (SELECT 1 FROM child_rels))\nSELECT COALESCE(SUM(GREATEST(c.reltuples, 0))::bigint, 0) AS \"rows!\" FROM rels r JOIN pg_class c ON c.oid = r.oid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9e965137c21869d270556130fbee6b068c6e684e9744171028362f80b5135bca"
+}

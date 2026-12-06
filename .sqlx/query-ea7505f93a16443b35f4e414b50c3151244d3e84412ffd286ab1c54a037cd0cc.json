@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO traffic_samples (ts_min, viewers) VALUES ($1, $2)\n             ON CONFLICT (ts_min) DO UPDATE SET viewers = GREATEST(traffic_samples.viewers, EXCLUDED.viewers)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea7505f93a16443b35f4e414b50c3151244d3e84412ffd286ab1c54a037cd0cc"
+}

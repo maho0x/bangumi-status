@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT ts_min AS \"ts!\", count AS \"count!\", NULL::int AS low, NULL::int AS peak FROM (\n  SELECT ts_min, count, LAG(count) OVER w AS prev, LEAD(count) OVER w AS next\n  FROM online_counts WHERE ts_min >= $1 WINDOW w AS (ORDER BY ts_min)) z\nWHERE prev IS NULL OR next IS NULL OR NOT (count::numeric > prev * 1.5 AND count::numeric > next * 1.5)\nORDER BY ts_min",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "online_counts",
+            "name": "ts_min"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "online_counts",
+            "name": "count"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "low",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "peak",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "758e4fadd7095ab3ad2af1c6b6462b215826b2ccddb44ec1e8516443ee5f5887"
+}

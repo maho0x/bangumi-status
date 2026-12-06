@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT probe FROM probe_tokens WHERE token_hash = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "probe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "probe_tokens",
+            "name": "probe"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9b141a213c9ad257ee9be060b83e7be7db7c4ee5b2dceee99990ba5f2d8d136e"
+}

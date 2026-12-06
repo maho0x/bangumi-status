@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO component_state (domain, kind, state, updated_at) VALUES ($1, $2, $3, $4)\n                   ON CONFLICT (domain, kind) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6987c12d88e0f727b1c9f5bfdb270a9fefcd5cdd66cc12bbe872e2a4c5b84aed"
+}
