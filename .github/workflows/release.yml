@@ -83,6 +83,10 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          # Without it the image reports the crate version and operators
+          # would be told a current container is outdated.
+          build-args: |
+            BGS_VERSION=${{ github.ref_name }}
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/bangumi-status-probe:${{ github.ref_name }}

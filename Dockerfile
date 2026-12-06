@@ -6,6 +6,9 @@
 
 FROM --platform=$BUILDPLATFORM rust:1-slim-bookworm AS builder
 ARG TARGETARCH
+# The release tag (v2.1.0 → 2.1.0), so the probe reports the version it was
+# released as; unset in local builds, which report the crate version.
+ARG BGS_VERSION=
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3-pip \
  && rm -rf /var/lib/apt/lists/* \
@@ -18,6 +21,7 @@ RUN case "$TARGETARCH" in \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
  && rustup target add "$T" \
+ && if [ -n "$BGS_VERSION" ]; then export BGS_VERSION="${BGS_VERSION#v}"; else unset BGS_VERSION; fi \
  && SQLX_OFFLINE=true cargo zigbuild --locked --release --target "$T" -p bgs-probe \
  && cp "target/$T/release/bgs-probe" /probe
 
