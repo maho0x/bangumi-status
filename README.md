@@ -133,7 +133,7 @@ ONEBOT_GROUP_ID=<普通 QQ 群号>
 - 管理员掉线提醒发到 `TELEGRAM_ADMIN_CHAT_ID`。聚合器每分钟检查一次 `get_status` 的 `online` / `good` 和目标群信息，连续两次异常或恢复才通知。管理员需要先和这个 Telegram bot 开始过聊天。
 - OneBot 发送只做一次：传输出错时不重试，避免群里出现重复消息。
 
-OneBot、WebUI 和 noVNC 端口只绑定在 VPS 的回环地址上，跨机器访问用 SSH 隧道。`deploy/onebot-tunnel.service` 是现有部署用的模板，安装为 `bangumi-onebot-tunnel.service`，它转发 13000（HTTP）和 13001（WebSocket）两个端口，所以 SnowLuma 要把 WebSocket 服务发布在 VPS 的 `127.0.0.1:13001`。更换服务器时修改其中的主机、端口和转发配置。私钥和核验过的主机公钥分别放在 `/etc/bangumi-status/snowluma.key`（权限 600）和 `snowluma.known_hosts`。建议给隧道单独配一把 SSH key，只允许转发这两个端口。排查故障：
+OneBot、WebUI 和 noVNC 端口只绑定在 VPS 的回环地址上，跨机器访问用 SSH 隧道。`deploy/onebot-tunnel.service` 是现有部署用的模板，安装为 `bangumi-onebot-tunnel.service`，它转发 13000（HTTP）和 13001（WebSocket）两个端口，所以 SnowLuma 要把 WebSocket 服务发布在 VPS 的 `127.0.0.1:13001`。现有部署没有重建 snowluma 容器（重建可能要重新扫码登录），而是在同一个 Compose 里加了一个 `snowluma-ws`（`alpine/socat`）容器，把 `snowluma:3001` 转发到 `127.0.0.1:13001`；隧道密钥在 `authorized_keys` 里用 `permitopen` 只放行 13000 和 13001。更换服务器时修改其中的主机、端口和转发配置。私钥和核验过的主机公钥分别放在 `/etc/bangumi-status/snowluma.key`（权限 600）和 `snowluma.known_hosts`。建议给隧道单独配一把 SSH key，只允许转发这两个端口。排查故障：
 
 ```bash
 systemctl status bangumi-onebot-tunnel
@@ -143,7 +143,7 @@ journalctl -u bangumi-aggregator --since '10 minutes ago'
 
 当前 SnowLuma 在 VPS 的 `/opt/snowluma` 下通过 Compose 持久运行。需要重新登录时，用 SSH 把 VPS 的 `16081`（noVNC）和 `15099`（WebUI）转发到自己的电脑。QQ 的网络设置指向容器内的 `127.0.0.1:1080`，由 `qq-proxy` 转发到需要认证的 SOCKS5 上游。代理凭证保存在 VPS 的 `proxy.secret`（权限 600），不进仓库。
 
-登录后核对账号级 `onebot_<QQ号>.json` 里的 token（它可能覆盖全局的 `onebot.json`），把它同步到聚合器，再用 `get_group_list` 确认目标群号。以前在 SnowLuma 主机上运行的 `onebot-mentions.mjs` 监听程序已经并入聚合器，切换后要停掉它，否则同一个 @ 会收到两条回复。
+登录后核对账号级 `onebot_<QQ号>.json` 里的 token（它可能覆盖全局的 `onebot.json`），把它同步到聚合器，再用 `get_group_list` 确认目标群号。WebSocket 服务的 token 可能和 HTTP 的不同，不同时填到 `ONEBOT_WS_ACCESS_TOKEN`。以前在 SnowLuma 主机上运行的 `onebot-mentions.mjs`（Compose 里的 `qq-mentions`）已经并入聚合器，2026-12-06 起停用：它被标成 `legacy-mentions` profile，不会随 `docker compose up` 启动。不要和聚合器同时运行，否则群告警和 @ 回复都会重复。
 
 ### 部署探针 / Deploy Probe
 
