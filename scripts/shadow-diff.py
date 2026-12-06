@@ -2,10 +2,13 @@
 """Compare a shadow aggregator with the live one before cutover.
 
 One-shot (default): prints every component whose current status differs, then
-per component the incidents each side archived over the last --days, and the
-ones that have no counterpart on the other side (starts within --slack).
+per component the incidents each side archived over the last --days (or since
+--since), and the ones that have no counterpart on the other side (starts
+within --slack). A shadow restored from a dump also holds the live side's
+older incidents, so pass --since with the time the shadow started:
 
-    scripts/shadow-diff.py http://127.0.0.1:18361 http://127.0.0.1:18362
+    scripts/shadow-diff.py http://127.0.0.1:18361 http://127.0.0.1:18362 \
+        --since "2026-12-06 14:11"
 
 --watch SECS keeps sampling /api/status and appends one JSON line per sample
 to --log (default shadow-diff.jsonl), then prints how long each component
@@ -18,6 +21,7 @@ Only GETs public endpoints; safe against production.
 """
 
 import argparse
+import calendar
 import collections
 import json
 import sys
@@ -42,6 +46,8 @@ def incidents(base, since):
     h = get(base, f"/api/incidents?from={since}&to={int(time.time()) + 3600}")
     out = collections.defaultdict(list)
     for i in h["incidents"]:
+        if i["start_ts"] < since:  # the API returns overlapping ones too
+            continue
         out[f'{i["domain"]}|{i["kind"]}'].append(i)
     for v in out.values():
         v.sort(key=lambda i: i["start_ts"])
@@ -61,7 +67,14 @@ def unmatched(a, b, slack):
     return [i for i in a if not any(abs(i["start_ts"] - s) <= slack for s in starts)]
 
 
-def once(live, shadow, days, slack):
+def parse_since(v):
+    """Unix seconds, or "YYYY-MM-DD HH:MM" in CST."""
+    if v.isdigit():
+        return int(v)
+    return calendar.timegm(time.strptime(v, "%Y-%m-%d %H:%M")) - CST
+
+
+def once(live, shadow, since, slack):
     now = int(time.time())
     (lo, ls), (so, ss) = statuses(live), statuses(shadow)
     print(f"overall: live={lo} shadow={so}")
@@ -69,9 +82,8 @@ def once(live, shadow, days, slack):
         if ls.get(k) != ss.get(k):
             print(f"  {k:<26} live={ls.get(k)} shadow={ss.get(k)}")
 
-    since = now - days * 86400
     li, si = incidents(live, since), incidents(shadow, since)
-    print(f"\nincidents since {when(since)} CST (count / minutes):")
+    print(f"\nincidents starting since {when(since)} CST (count / minutes):")
     print(f"  {'component':<26} {'live':>11} {'shadow':>11}")
     for k in sorted(set(li) | set(si)):
         a, b = li.get(k, []), si.get(k, [])
@@ -122,6 +134,7 @@ def main():
     p.add_argument("live")
     p.add_argument("shadow")
     p.add_argument("--days", type=int, default=7)
+    p.add_argument("--since", type=parse_since, help='unix seconds or "YYYY-MM-DD HH:MM" CST; overrides --days')
     p.add_argument("--slack", type=int, default=180, help="seconds two incident starts may differ by")
     p.add_argument("--watch", type=int, metavar="SECS")
     p.add_argument("--log", default="shadow-diff.jsonl")
@@ -132,7 +145,7 @@ def main():
     elif a.watch:
         watch(a.live, a.shadow, a.watch, a.log)
     else:
-        once(a.live, a.shadow, a.days, a.slack)
+        once(a.live, a.shadow, a.since or int(time.time()) - a.days * 86400, a.slack)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+# Samples the live and the shadow aggregator's /api/status once a minute for
+# the shadow week (GETs only). Summarize with:
+#   python3 /opt/bangumi-status-shadow/shadow-diff.py - - --summarize /var/lib/bangumi-shadow-diff/shadow.jsonl
+# Remove together with bangumi-shadow.service after cutover.
+[Unit]
+Description=Bangumi Status shadow-run status sampler
+After=bangumi-shadow.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=bangumi-shadow-diff
+ExecStart=/usr/bin/python3 -u /opt/bangumi-status-shadow/shadow-diff.py http://127.0.0.1:18361 http://127.0.0.1:18362 --watch 60 --log /var/lib/bangumi-shadow-diff/shadow.jsonl
+Restart=always
+RestartSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

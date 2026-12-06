@@ -46,7 +46,10 @@ async fn main() {
 fn init_tracing() {
     use tracing_subscriber::EnvFilter;
     let filter = EnvFilter::try_from_env("LOG").unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
-    let fmt = tracing_subscriber::fmt().with_env_filter(filter);
+    // Colour only on a terminal: journald would store the escape codes.
+    let fmt = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()));
     if std::env::var("LOG_FORMAT").as_deref() == Ok("json") { fmt.json().init() } else { fmt.init() }
 }
 
