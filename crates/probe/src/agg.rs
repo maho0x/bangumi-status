@@ -11,33 +11,33 @@ pub struct Aggregator {
     client: reqwest::Client,
     base: String,
     token: String,
-    probe: String,
+    /// `PROBE_ID`, when set. A console-issued token needs none.
+    probe: Option<String>,
 }
 
 /// An endpoint that does not exist means the aggregator predates v2.
 pub enum Reply<T> {
     Ok(T),
     NoV2,
+    /// 401/403: the token is unknown, revoked, or not this probe's.
+    Rejected(String),
 }
 
 impl Aggregator {
-    pub fn new(base: String, token: String, probe: String) -> Result<Self> {
+    pub fn new(base: String, token: String, probe: Option<String>) -> Result<Self> {
         let client = crate::http_client(Duration::from_secs(10), false)?;
         Ok(Self { client, base, token, probe })
     }
 
     pub async fn plan(&self) -> Result<Reply<Plan>> {
-        let res = self
-            .client
-            .get(format!("{}/api/v2/probe/plan", self.base))
-            .query(&[("probe", &self.probe)])
-            .bearer_auth(&self.token)
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .context("fetch plan")?;
+        let mut req = self.client.get(format!("{}/api/v2/probe/plan", self.base));
+        if let Some(p) = &self.probe {
+            req = req.query(&[("probe", p)]);
+        }
+        let res = req.bearer_auth(&self.token).timeout(Duration::from_secs(20)).send().await.context("fetch plan")?;
         match res.status() {
             StatusCode::NOT_FOUND => Ok(Reply::NoV2),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Ok(Reply::Rejected(body_text(res).await)),
             s if s.is_success() => Ok(Reply::Ok(res.json().await.context("decode plan")?)),
             s => bail!("plan: {s}: {}", body_text(res).await),
         }
@@ -56,6 +56,7 @@ impl Aggregator {
             .context("send report")?;
         match res.status() {
             StatusCode::NOT_FOUND => Ok(Reply::NoV2),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Ok(Reply::Rejected(body_text(res).await)),
             s if s.is_success() => Ok(Reply::Ok(res.json().await.context("decode report ack")?)),
             s => bail!("report: {s}: {}", body_text(res).await),
         }

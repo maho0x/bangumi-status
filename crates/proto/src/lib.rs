@@ -15,5 +15,12 @@ pub mod v2;
 mod status;
 pub use status::{Kind, Status};
 
+/// The public aggregator: where a probe reports when `AGG_URL` is unset.
+pub const DEFAULT_AGG_URL: &str = "https://bgm-status.ry.mk";
+
+/// Prefix of console-issued per-probe tokens. Such a token names exactly one
+/// probe, so a probe holding one can learn its id and region from its plan.
+pub const PROBE_TOKEN_PREFIX: &str = "bgsp_";
+
 #[cfg(feature = "ts")]
 pub use ts_rs;

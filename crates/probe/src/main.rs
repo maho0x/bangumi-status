@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use bgs_core::region;
 use bgs_core::target::{Catalog, MARKER_LOGOUT};
 use bgs_probe::agg::{Aggregator, Reply};
 use bgs_probe::check::{Checker, Compiled, Credentials};
@@ -63,15 +64,6 @@ async fn run(args: Args) -> Result<()> {
     if args.main_auth_only && creds.cookie.is_none() {
         anyhow::bail!("--main-auth-only requires BGM_COOKIE or BGM_COOKIE_JSON");
     }
-    tracing::info!(
-        version = VERSION,
-        target = bgs_probe::TARGET,
-        id = cfg.id,
-        region = cfg.region,
-        agg = cfg.base_url,
-        mode,
-        "probe starting"
-    );
 
     let checker = Arc::new(Checker::new(cfg.user_agent.clone(), creds)?);
     let agg = Aggregator::new(cfg.base_url.clone(), cfg.token.clone(), cfg.id.clone())?;
@@ -86,12 +78,30 @@ async fn run(args: Args) -> Result<()> {
         let plan = Arc::new(Compiled::new(builtin_plan()));
         let obs = checker.round(&plan, &only).await;
         println!("{}", serde_json::to_string_pretty(&obs)?);
-        let v1 = legacy::payload(&cfg.id, &cfg.region, &obs);
+        let id = cfg.id.as_deref().unwrap_or("(unset)");
+        let v1 = legacy::payload(id, cfg.region.as_deref().unwrap_or(""), &obs);
         for r in &v1.results {
             eprintln!("{:<16} {:<5} {:<8} {:>5}ms {}", r.domain, r.kind.as_str(), r.status.as_str(), r.latency, r.err);
         }
         return Ok(());
     }
+
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    let (id, region, mut prefetched) = tokio::select! {
+        r = identify(&agg, &cfg) => r?,
+        _ = &mut shutdown => return Ok(()),
+    };
+    tracing::info!(
+        version = VERSION,
+        target = bgs_probe::TARGET,
+        id,
+        region,
+        identity = if prefetched.is_some() { "aggregator" } else { "env" },
+        agg = cfg.base_url,
+        mode,
+        "probe starting"
+    );
 
     let mut protocol = Protocol::Unknown;
     let mut plan = Arc::new(Compiled::new(builtin_plan()));
@@ -99,8 +109,6 @@ async fn run(args: Args) -> Result<()> {
     let mut want_plan = true;
     let mut every = args.interval.unwrap_or(Duration::from_secs(plan.plan.interval_s.into()));
     let mut ticker = new_ticker(every);
-    let shutdown = shutdown_signal();
-    tokio::pin!(shutdown);
 
     loop {
         tokio::select! {
@@ -116,12 +124,23 @@ async fn run(args: Args) -> Result<()> {
         let stale =
             fetched.is_none_or(|at| at.elapsed() >= if protocol == Protocol::V1 { V2_RECHECK } else { PLAN_REFRESH });
         if want_plan || stale {
-            match agg.plan().await {
+            let got = match prefetched.take() {
+                Some(p) => Ok(Reply::Ok(p)),
+                None => agg.plan().await,
+            };
+            match got {
                 Ok(Reply::Ok(p)) => {
                     if protocol != Protocol::V2 {
                         tracing::info!(rev = p.rev, targets = p.targets.len(), "aggregator speaks v2");
                     } else if p.rev != plan.plan.rev {
                         tracing::info!(rev = p.rev, "plan updated");
+                    }
+                    if let Some(named) = p.probe.as_deref().filter(|n| *n != id) {
+                        tracing::warn!(
+                            id,
+                            token_for = named,
+                            "PROBE_ID differs from the probe this token was issued for; reports will be refused"
+                        );
                     }
                     if let Some(latest) = &p.latest {
                         updater.offer(latest).await;
@@ -137,6 +156,9 @@ async fn run(args: Args) -> Result<()> {
                     protocol = Protocol::V1;
                     plan = Arc::new(Compiled::new(builtin_plan()));
                     want_plan = false;
+                }
+                Ok(Reply::Rejected(msg)) => {
+                    tracing::warn!(msg, "plan refused: the token was rejected; keeping the current plan")
                 }
                 Err(err) => tracing::warn!(err = format!("{err:#}"), "plan fetch failed; keeping the current plan"),
             }
@@ -158,11 +180,11 @@ async fn run(args: Args) -> Result<()> {
         };
         let (n, failed) = (obs.len(), obs.iter().filter(|o| o.error.is_some()).count());
         let sent = if protocol == Protocol::V1 {
-            agg.ingest(&legacy::payload(&cfg.id, &cfg.region, &obs)).await
+            agg.ingest(&legacy::payload(&id, &region, &obs)).await
         } else {
             let report = Report {
-                probe: cfg.id.clone(),
-                region: cfg.region.clone(),
+                probe: id.clone(),
+                region: region.clone(),
                 version: VERSION.into(),
                 target: bgs_probe::TARGET.into(),
                 plan_rev: plan.plan.rev,
@@ -178,7 +200,10 @@ async fn run(args: Args) -> Result<()> {
                     want_plan = false;
                     fetched = Some(Instant::now());
                     tracing::info!("aggregator has no v2 endpoints; reporting with the v1 protocol");
-                    agg.ingest(&legacy::payload(&cfg.id, &cfg.region, &obs)).await
+                    agg.ingest(&legacy::payload(&id, &region, &obs)).await
+                }
+                Ok(Reply::Rejected(msg)) => {
+                    Err(anyhow::anyhow!("token rejected ({msg}); reissue it in the console if it was rotated"))
                 }
                 Err(err) => Err(err),
             }
@@ -190,12 +215,65 @@ async fn run(args: Args) -> Result<()> {
     }
 }
 
+/// The longest wait between attempts to learn this probe's identity.
+const IDENTIFY_MAX_WAIT: Duration = Duration::from_secs(300);
+
+/// Who this probe is. `PROBE_ID` and `REGION` from the env win; whatever is
+/// missing comes from the plan, which names the probe a console-issued token
+/// belongs to. Returns that plan too, so the first round needs no refetch.
+async fn identify(agg: &Aggregator, cfg: &Config) -> Result<(String, String, Option<Plan>)> {
+    if let (Some(id), Some(region)) = (&cfg.id, &cfg.region) {
+        return Ok((id.clone(), region.clone(), None));
+    }
+    let mut wait = Duration::from_secs(10);
+    loop {
+        match agg.plan().await {
+            Ok(Reply::Ok(p)) => {
+                if let (Some(id), Some(named)) = (&cfg.id, &p.probe)
+                    && id != named
+                {
+                    bail!(
+                        "PROBE_ID is {id:?} but this token was issued for {named:?}; drop PROBE_ID or use that probe's token"
+                    );
+                }
+                let id = cfg.id.clone().or_else(|| p.probe.clone());
+                let region = cfg.region.clone().or_else(|| p.region.as_deref().and_then(region::normalize));
+                let (Some(id), Some(region)) = (id, region) else {
+                    bail!("the aggregator did not say which probe this token belongs to; set PROBE_ID and REGION");
+                };
+                return Ok((id, region, Some(p)));
+            }
+            Ok(Reply::NoV2) => {
+                bail!("this aggregator predates the v2 protocol and cannot name the probe; set PROBE_ID and REGION")
+            }
+            Ok(Reply::Rejected(msg)) => {
+                bail!("PROBE_TOKEN was rejected ({msg}); check it, or issue a new one at {}/console", cfg.base_url)
+            }
+            Err(err) => {
+                tracing::warn!(err = format!("{err:#}"), retry_in = ?wait, "cannot reach the aggregator to learn this probe's id");
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(IDENTIFY_MAX_WAIT);
+            }
+        }
+    }
+}
+
 /// The plan a probe uses until the aggregator sends one, and while it speaks
 /// only v1: the compiled-in target list and signatures.
 fn builtin_plan() -> Plan {
     let (targets, signatures, captures) = Catalog::default().plan_targets(TIMEOUT_MS);
     debug_assert!(signatures.iter().any(|s| s.name == MARKER_LOGOUT));
-    Plan { rev: 0, interval_s: 60, targets, signatures, captures, latest: None, bearer: None }
+    Plan {
+        rev: 0,
+        interval_s: 60,
+        targets,
+        signatures,
+        captures,
+        latest: None,
+        bearer: None,
+        probe: None,
+        region: None,
+    }
 }
 
 fn new_ticker(every: Duration) -> tokio::time::Interval {

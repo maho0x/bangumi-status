@@ -96,7 +96,7 @@ impl Config {
             addr,
             db_dsn,
             public_url: var("PUBLIC_URL")
-                .unwrap_or_else(|| "https://bgm-status.ry.mk".into())
+                .unwrap_or_else(|| bgs_proto::DEFAULT_AGG_URL.into())
                 .trim_end_matches('/')
                 .into(),
             ingest_secret: var("INGEST_SECRET"),

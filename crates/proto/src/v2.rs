@@ -44,6 +44,13 @@ pub struct Plan {
     /// opted in. Used for [`Credential::Bearer`] checks instead of the env token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bearer: Option<String>,
+    /// The probe id the token stands for, so a probe configured with only a
+    /// console-issued token learns who it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    /// The region registered for that probe, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

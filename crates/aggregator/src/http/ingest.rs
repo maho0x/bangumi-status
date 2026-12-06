@@ -186,6 +186,17 @@ pub async fn plan(State(app): State<Arc<App>>, headers: HeaderMap, Query(q): Que
     if matches!(grant, Grant::Probe(_)) {
         plan.bearer = app.console.bearer_for(&app.store, &probe).await;
     }
+    // Who the probe is: a probe holding only a console token learns its id
+    // and the region chosen in the console from here. Like `bearer`, neither
+    // is part of `rev`.
+    plan.region = match app.store.probe_row(&probe).await {
+        Ok(row) => row.map(|r| r.region),
+        Err(err) => {
+            tracing::warn!(probe, err = format!("{err:#}"), "plan: probe lookup");
+            None
+        }
+    };
+    plan.probe = Some(probe);
     json("no-store", &plan)
 }
 
@@ -201,6 +212,8 @@ pub fn build_plan(app: &App) -> Plan {
         captures,
         latest: app.release.read().expect("release lock").clone(),
         bearer: None,
+        probe: None,
+        region: None,
     };
     let digest = Sha256::digest(serde_json::to_vec(&plan).unwrap_or_default());
     plan.rev = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) >> 1;
