@@ -85,6 +85,19 @@ sudo PROBE_ID=alice-tokyo REGION=jp PROBE_TOKEN=bgsp_... \
 
 **自动更新**：探针只安装用发布密钥签名的版本，公钥编译在探针二进制里。聚合器只负责告诉探针去哪里下载新版本，它无法让探针运行未签名的代码。要关闭自动更新，在 `probe.env` 里加一行 `AUTO_UPDATE=false`。
 
+**升级旧探针**：旧的 Go 探针（v1 协议）不会自己更新，需要手动换装一次，之后就会自动更新。在已经装有探针的服务器上再运行一次脚本即可，不用带任何参数：`probe.env` 里的设置和服务的启动参数（如 `-main-auth-only`）都会保留，旧的程序、配置和 unit 另存为 `*.prev`。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maho0x/bangumi-status/main/scripts/setup-probe.sh | sudo bash
+```
+
+命令行里给出的变量会覆盖原有设置，设为空值则删除这一项。例如换成控制台签发的专属令牌，同时去掉已经失效的 API 令牌：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maho0x/bangumi-status/main/scripts/setup-probe.sh \
+  | sudo PROBE_TOKEN=bgsp_... BGM_API_TOKEN= bash
+```
+
 查看日志：
 
 ```bash
@@ -110,7 +123,7 @@ sudo systemctl daemon-reload
 
 ## 旧版令牌 / Legacy Tokens
 
-以前由维护者手工分发的 `INGEST_SECRET` 令牌（绑定某个探针 ID 前缀）继续有效，旧版 Go 探针使用的 v1 协议也继续接受。维护者可以在控制台把这些探针转到你的运营者账号下，之后就能在控制台里查看它们的状态、接收通知。建议换用新探针：新的错误页识别和凭证健康检查只对 v2 探针生效。
+以前由维护者手工分发的 `INGEST_SECRET` 令牌（绑定某个探针 ID 前缀）继续有效，旧版 Go 探针使用的 v1 协议也继续接受。维护者可以在控制台把这些探针转到你的运营者账号下，之后就能在控制台里查看它们的状态、接收通知，并为它们「轮换令牌」，换成专属令牌。共享 OAuth 授权只下发给使用专属令牌的探针。建议按上文「升级旧探针」换用新探针：新的错误页识别和凭证健康检查只对 v2 探针生效。
 
 ## 安全 / Security
 

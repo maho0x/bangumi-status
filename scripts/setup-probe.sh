@@ -21,7 +21,37 @@
 #   INTERVAL         override the aggregator's check interval, e.g. 60s
 #   PROBE_BIN        a probe binary to install instead of downloading the
 #                    latest release
+#
+# Upgrading: run it again on a host that already has a probe (including the
+# old Go probe). Every setting not given in the environment is kept from the
+# existing probe.env, and so are the service's flags; set a variable to an
+# empty value (e.g. BGM_API_TOKEN=) to drop it. The previous binary, env and
+# unit are kept as *.prev.
 set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "must run as root (writes /opt/bangumi-status, /etc/bangumi-status and /etc/systemd/system)"
+  exit 1
+fi
+
+ENV_FILE=/etc/bangumi-status/probe.env
+UNIT=/etc/systemd/system/bangumi-probe.service
+KEPT=(PROBE_ID REGION AGG_URL PROBE_TOKEN INGEST_SECRET BGM_USER_AGENT BGM_COOKIE BGM_COOKIE_JSON BGM_API_TOKEN AUTO_UPDATE)
+
+UPGRADE=""
+if [[ -f "$ENV_FILE" ]]; then
+  UPGRADE=1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
+    [[ " ${KEPT[*]} " == *" $key "* ]] || continue
+    # What the caller passed wins, even when empty.
+    [[ -v "$key" ]] && continue
+    # systemd strips one pair of surrounding quotes.
+    if [[ "$val" =~ ^\"(.*)\"$ || "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
+    printf -v "$key" '%s' "$val"
+  done < "$ENV_FILE"
+fi
 
 : "${PROBE_ID:?PROBE_ID is required}"
 : "${REGION:?REGION is required}"
@@ -30,9 +60,12 @@ TOKEN="${PROBE_TOKEN:-${INGEST_SECRET:-}}"
 AGG_URL="${AGG_URL:-https://bgm-status.ry.mk}"
 REPO="https://github.com/maho0x/bangumi-status/releases/latest/download"
 
-if [[ $EUID -ne 0 ]]; then
-  echo "must run as root (writes /opt/bangumi-status, /etc/bangumi-status and /etc/systemd/system)"
-  exit 1
+# Flags of the existing service (e.g. -main-auth-only) survive an upgrade.
+ARGS=""
+if [[ -n "${INTERVAL:-}" ]]; then
+  ARGS=" --interval ${INTERVAL}"
+elif [[ -n "$UPGRADE" && -f "$UNIT" ]]; then
+  ARGS="$(sed -n 's|^ExecStart=/opt/bangumi-status/probe\( .*\)$|\1|p' "$UNIT" | head -n 1)"
 fi
 
 TMP="$(mktemp -d)"
@@ -61,9 +94,13 @@ fi
 
 install -d -m 0755 /opt/bangumi-status
 install -d -m 0750 /etc/bangumi-status
+if [[ -n "$UPGRADE" ]]; then
+  [[ -f /opt/bangumi-status/probe ]] && cp -p /opt/bangumi-status/probe /opt/bangumi-status/probe.prev
+  cp -p "$ENV_FILE" "$ENV_FILE.prev"
+  [[ -f "$UNIT" ]] && cp -p "$UNIT" /etc/bangumi-status/bangumi-probe.service.prev
+fi
 install -m 0755 "$PROBE_BIN" /opt/bangumi-status/probe
 
-ENV_FILE=/etc/bangumi-status/probe.env
 umask 077
 {
   printf 'PROBE_ID=%s\n' "$PROBE_ID"
@@ -72,17 +109,15 @@ umask 077
   printf 'PROBE_TOKEN=%s\n' "$TOKEN"
   [[ -n "${BGM_USER_AGENT:-}" ]] && printf 'BGM_USER_AGENT=%s\n' "$BGM_USER_AGENT"
   [[ -n "${BGM_COOKIE:-}" ]] && printf 'BGM_COOKIE=%s\n' "$BGM_COOKIE"
+  [[ -n "${BGM_COOKIE_JSON:-}" ]] && printf 'BGM_COOKIE_JSON=%s\n' "$BGM_COOKIE_JSON"
   [[ -n "${BGM_API_TOKEN:-}" ]] && printf 'BGM_API_TOKEN=%s\n' "$BGM_API_TOKEN"
   [[ -n "${AUTO_UPDATE:-}" ]] && printf 'AUTO_UPDATE=%s\n' "$AUTO_UPDATE"
   true
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
-ARGS=""
-[[ -n "${INTERVAL:-}" ]] && ARGS=" --interval ${INTERVAL}"
-
 mkdir -p /etc/systemd/system
-cat > /etc/systemd/system/bangumi-probe.service <<EOF
+cat > "$UNIT" <<EOF
 [Unit]
 Description=Bangumi Status Probe
 After=network-online.target
@@ -136,5 +171,11 @@ sleep 3
 systemctl --no-pager status bangumi-probe.service | head -15
 
 echo
-echo ">> probe installed. Logs: journalctl -u bangumi-probe -f"
-echo ">> it shows up in the console within a minute; it starts on probation."
+if [[ -n "$UPGRADE" ]]; then
+  echo ">> probe upgraded with its existing settings. Logs: journalctl -u bangumi-probe -f"
+  echo ">> undo: mv /opt/bangumi-status/probe.prev /opt/bangumi-status/probe; mv $ENV_FILE.prev $ENV_FILE;"
+  echo ">>       mv /etc/bangumi-status/bangumi-probe.service.prev $UNIT; systemctl daemon-reload; systemctl restart bangumi-probe"
+else
+  echo ">> probe installed. Logs: journalctl -u bangumi-probe -f"
+  echo ">> it shows up in the console within a minute; it starts on probation."
+fi
