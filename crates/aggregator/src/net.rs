@@ -1,4 +1,4 @@
-//! Outbound HTTP: Telegram, QQ, OneBot, Bangumi and release manifests.
+//! Outbound HTTP: Telegram, OneBot, Bangumi and release manifests.
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -22,12 +22,6 @@ pub struct Config {
     pub telegram_token: Option<String>,
     pub telegram_chat_id: Option<String>,
 
-    /// QQ official bot. The secret alone mounts the webhook that logs
-    /// `group_openid`; alerts need all three.
-    pub qq_app_id: Option<String>,
-    pub qq_app_secret: Option<String>,
-    pub qq_group_openid: Option<String>,
-
     /// SnowLuma / OneBot v11 over HTTP (+ WebSocket for mentions).
     pub onebot_url: Option<String>,
     pub onebot_ws_url: Option<String>,
@@ -38,8 +32,9 @@ pub struct Config {
     /// Private Telegram chat for operational notices (probe credentials,
     /// OneBot health). `TELEGRAM_ADMIN_CHAT_ID`, else `ONEBOT_ADMIN_CHAT_ID`.
     pub admin_chat_id: Option<String>,
-    /// Which QQ path posts outage alerts.
-    pub qq_alert_via: QqAlertVia,
+    /// OneBot posts outage alerts to the QQ group (`QQ_ALERT_VIA=onebot`,
+    /// the default), or only mentions, wiki topics and health (`none`).
+    pub onebot_alerts: bool,
 
     /// Render notifications into the outbox but never send them.
     pub notify_dry_run: bool,
@@ -74,19 +69,8 @@ pub struct Config {
 
 pub const DEFAULT_PROBE_IMAGE: &str = "ghcr.io/maho0x/bangumi-status-probe:latest";
 
-/// `QQ_ALERT_VIA`. The official bot and the OneBot account usually serve the
-/// same group, so by default only one of them announces. As before, the
-/// official bot does when `QQ_GROUP_OPENID` is set; removing it hands alerts
-/// to OneBot.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum QqAlertVia {
-    #[default]
-    Auto,
-    OneBot,
-    Official,
-    Both,
-    None,
-}
+/// Settings of the QQ official bot, whose support was removed.
+const RETIRED_QQ_VARS: [&str; 3] = ["QQ_BOT_APPID", "QQ_BOT_SECRET", "QQ_GROUP_OPENID"];
 
 impl Config {
     /// Operators can sign in and register probes.
@@ -99,26 +83,13 @@ impl Config {
         self.onebot_url.is_some() && self.onebot_token.is_some() && self.onebot_group_id.is_some()
     }
 
-    /// The official QQ bot can post to a group.
-    pub fn qq_official_ready(&self) -> bool {
-        self.qq_app_id.is_some() && self.qq_app_secret.is_some() && self.qq_group_openid.is_some()
-    }
-
-    /// `(official, onebot)`: which QQ paths announce outages.
-    pub fn qq_alert_paths(&self) -> (bool, bool) {
-        let (official, onebot) = (self.qq_official_ready(), self.onebot_ready());
-        match self.qq_alert_via {
-            QqAlertVia::Auto => (official, onebot && !official),
-            QqAlertVia::OneBot => (false, onebot),
-            QqAlertVia::Official => (official, false),
-            QqAlertVia::Both => (official, onebot),
-            QqAlertVia::None => (false, false),
-        }
-    }
-
     pub fn from_env(addr: String, db_dsn: String) -> Result<Self> {
         let token_prefixes =
             parse_token_prefixes(&var("INGEST_SECRETS").unwrap_or_default()).context("parse INGEST_SECRETS")?;
+        let retired: Vec<&str> = RETIRED_QQ_VARS.into_iter().filter(|k| var(k).is_some()).collect();
+        if !retired.is_empty() {
+            tracing::warn!(vars = retired.join(","), "the QQ official bot is no longer supported; ignoring");
+        }
         let c = Config {
             addr,
             db_dsn,
@@ -130,23 +101,13 @@ impl Config {
             token_prefixes,
             telegram_token: var("TELEGRAM_BOT_TOKEN"),
             telegram_chat_id: var("TELEGRAM_CHAT_ID"),
-            qq_app_id: var("QQ_BOT_APPID"),
-            qq_app_secret: var("QQ_BOT_SECRET"),
-            qq_group_openid: var("QQ_GROUP_OPENID"),
             onebot_url: var("ONEBOT_HTTP_URL"),
             onebot_ws_url: var("ONEBOT_WS_URL"),
             onebot_token: var("ONEBOT_ACCESS_TOKEN"),
             onebot_group_id: None,
             onebot_admin_chat_id: var("ONEBOT_ADMIN_CHAT_ID"),
             admin_chat_id: var("TELEGRAM_ADMIN_CHAT_ID").or_else(|| var("ONEBOT_ADMIN_CHAT_ID")),
-            qq_alert_via: match var("QQ_ALERT_VIA").as_deref() {
-                None => QqAlertVia::Auto,
-                Some("onebot") => QqAlertVia::OneBot,
-                Some("official") => QqAlertVia::Official,
-                Some("both") => QqAlertVia::Both,
-                Some("none") => QqAlertVia::None,
-                Some(other) => bail!("QQ_ALERT_VIA must be onebot, official, both or none, not {other:?}"),
-            },
+            onebot_alerts: parse_alert_via(var("QQ_ALERT_VIA").as_deref())?,
             notify_dry_run: matches!(var("NOTIFY_DRY_RUN").as_deref(), Some("1" | "true" | "yes")),
             wiki_stats_url: var("WIKI_STATS_URL").unwrap_or_else(|| "https://chii.in/wiki/stats".into()),
             wiki_stats_interval: duration("WIKI_STATS_INTERVAL", Duration::from_secs(3600), Duration::from_secs(300)),
@@ -297,6 +258,18 @@ pub fn parse_token_prefixes(raw: &str) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// `QQ_ALERT_VIA`: whether OneBot announces outages in the QQ group.
+fn parse_alert_via(v: Option<&str>) -> Result<bool> {
+    match v {
+        None | Some("auto" | "onebot") => Ok(true),
+        Some("none") => Ok(false),
+        Some(v @ ("official" | "both")) => {
+            bail!("QQ_ALERT_VIA={v}: the QQ official bot is no longer supported; use onebot or none")
+        }
+        Some(other) => bail!("QQ_ALERT_VIA must be onebot or none, not {other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,23 +285,13 @@ mod tests {
     }
 
     #[test]
-    fn qq_alerts_go_one_way_by_default() {
-        let mut c = Config {
-            qq_app_id: Some("id".into()),
-            qq_app_secret: Some("s".into()),
-            qq_group_openid: Some("g".into()),
-            onebot_url: Some("http://127.0.0.1:13000".into()),
-            onebot_token: Some("t".into()),
-            onebot_group_id: Some(1),
-            ..Config::default()
-        };
-        assert_eq!(c.qq_alert_paths(), (true, false), "official first, as before");
-        c.qq_alert_via = QqAlertVia::Both;
-        assert_eq!(c.qq_alert_paths(), (true, true));
-        c.qq_alert_via = QqAlertVia::Auto;
-        c.qq_group_openid = None;
-        assert_eq!(c.qq_alert_paths(), (false, true), "no group_openid hands alerts to OneBot");
-        c.onebot_group_id = None;
-        assert_eq!(c.qq_alert_paths(), (false, false));
+    fn qq_alert_via() {
+        for (v, want) in [(None, true), (Some("auto"), true), (Some("onebot"), true), (Some("none"), false)] {
+            assert_eq!(parse_alert_via(v).unwrap(), want, "{v:?}");
+        }
+        let err = parse_alert_via(Some("official")).unwrap_err().to_string();
+        assert!(err.contains("no longer supported"), "{err}");
+        assert!(parse_alert_via(Some("both")).is_err());
+        assert!(parse_alert_via(Some("telegram")).is_err());
     }
 }

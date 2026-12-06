@@ -20,7 +20,7 @@ use crate::cache::{RateLimiter, TtlMap};
 use crate::config::Config;
 use crate::console::Console;
 use crate::monitor::Monitor;
-use crate::notify::{self, Notifier};
+use crate::notify::Notifier;
 use crate::status::StatusService;
 use crate::store::Store;
 
@@ -114,7 +114,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/incidents", get(api::incidents))
         .route("/api/reactions", get(events::reactions).post(events::react))
         .route("/api/events", get(events::events))
-        .route("/api/qqbot/callback", post(notify::qq::callback).layer(DefaultBodyLimit::max(64 << 10)))
         .merge(crate::console::router().layer(DefaultBodyLimit::max(64 << 10)))
         .route("/api/{*rest}", axum::routing::any(|| async { StatusCode::NOT_FOUND }));
     api.fallback(spa::serve)

@@ -13,8 +13,8 @@ use crate::cst;
 pub enum Style {
     /// Telegram HTML: bold domains, messages can be edited.
     Telegram,
-    /// QQ plain text (official bot and OneBot): no edits, and domains use a
-    /// full-width dot.
+    /// QQ group plain text (sent through OneBot): no edits, and domains use
+    /// a full-width dot.
     Qq,
 }
 
@@ -43,8 +43,8 @@ pub fn html_escape(s: &str) -> String {
     out
 }
 
-/// Swaps "." for a full-width "．": the QQ platform refuses messages with URLs
-/// outside the bot's ICP-registered whitelist, and a bare "bgm.tv" reads as one.
+/// Swaps "." for a full-width "．" so a bare "bgm.tv" is not taken for a link
+/// (the retired QQ official bot refused those); group messages keep the style.
 pub fn qq_domain(d: &str) -> String {
     d.replace('.', "．")
 }

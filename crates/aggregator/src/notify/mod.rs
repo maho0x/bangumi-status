@@ -33,12 +33,10 @@ pub mod admin;
 pub mod alerts;
 pub mod onebot;
 pub mod outbox;
-pub mod qq;
 mod summary;
 pub mod telegram;
 
 pub const TELEGRAM: &str = "telegram";
-pub const QQ: &str = "qq";
 pub const ONEBOT: &str = "onebot";
 pub const ADMIN: &str = "admin";
 /// Direct messages to operators; each row names its chat.
@@ -116,15 +114,6 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
     let channel_chat = bot.clone().zip(cfg.telegram_chat_id.clone()).map(|(b, c)| Arc::new(b.chat(c, true)));
     let admin_chat = bot.clone().zip(cfg.admin_chat_id.clone()).map(|(b, c)| Arc::new(b.chat(c, false)));
     let dm_chat = bot.clone().filter(|_| cfg.console_enabled()).map(|b| Arc::new(b.chat(String::new(), false)));
-    let (official_alerts, onebot_alerts) = cfg.qq_alert_paths();
-    let official = official_alerts.then(|| {
-        Arc::new(qq::Official::new(
-            http.clone(),
-            cfg.qq_app_id.clone().unwrap_or_default(),
-            cfg.qq_app_secret.clone().unwrap_or_default(),
-            cfg.qq_group_openid.clone().unwrap_or_default(),
-        ))
-    });
     let onebot = cfg.onebot_url.as_ref().map(|url| {
         Arc::new(onebot::OneBot::new(
             http.clone(),
@@ -137,7 +126,6 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
     let mut wakes = BTreeMap::new();
     for (name, on) in [
         (TELEGRAM, channel_chat.is_some()),
-        (QQ, official.is_some()),
         (ONEBOT, cfg.onebot_ready()),
         (ADMIN, admin_chat.is_some()),
         (DM, dm_chat.is_some()),
@@ -157,17 +145,10 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
         tokio::spawn(summary::daily(notifier.clone(), status.clone()));
         tracing::info!(mode, "telegram channel notifications enabled");
     }
-    if let Some(qq) = official {
-        tokio::spawn(outbox::run(store.clone(), QQ, qq, wake(QQ), dry));
-        tokio::spawn(alerts::run(store.clone(), monitor.clone(), QQ, Style::Qq, notifier.clone()));
-        tracing::info!(mode, "qq official bot alerts enabled");
-    } else if cfg.qq_app_secret.is_some() {
-        tracing::info!("qq official bot alerts off; /api/qqbot/callback logs group_openid values");
-    }
     if let Some(ob) = &onebot {
         if cfg.onebot_ready() {
             tokio::spawn(outbox::run(store.clone(), ONEBOT, ob.clone(), wake(ONEBOT), dry));
-            if onebot_alerts {
+            if cfg.onebot_alerts {
                 tokio::spawn(alerts::run(store.clone(), monitor.clone(), ONEBOT, Style::Qq, notifier.clone()));
             }
             if let Some(ws) = cfg.onebot_ws_url.clone() {
@@ -180,7 +161,7 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
                     cfg.public_url.clone(),
                 ));
             }
-            tracing::info!(mode, alerts = onebot_alerts, mentions = cfg.onebot_ws_url.is_some(), "onebot enabled");
+            tracing::info!(mode, alerts = cfg.onebot_alerts, mentions = cfg.onebot_ws_url.is_some(), "onebot enabled");
         } else {
             tracing::info!("onebot alerts off until ONEBOT_GROUP_ID is configured");
         }

@@ -17,7 +17,7 @@ An independent availability monitor for [Bangumi](https://bgm.tv), probing bgm.t
                         [aggregator] ──► PostgreSQL
                               │  证据分类 → 凭证健康 → 分类别多数票 → 带滞回的状态机
                               ├──► 状态页 (SPA) / JSON / Atom / SSE
-                              ├──► 通知 outbox ──► Telegram 频道 · QQ 官方 · OneBot · 管理员 · 运营者私信
+                              ├──► 通知 outbox ──► Telegram 频道 · QQ 群（OneBot）· 管理员 · 运营者私信
                               └──► /console（Bangumi 登录的探针自助管理）+ Telegram 机器人
 ```
 
@@ -40,7 +40,7 @@ The aggregator classifies raw probe observations into evidence, sets aside probe
 - 探针凭证健康：某个探针的凭证被拒而其他探针正常时，暂停它的相关投票并通知运营者
 - 服务端下发的错误页签名（例如 HTTP 200 的 Chobits 数据库错误页）
 - 30 天正常率、事件存档、Atom 订阅、中英双语，状态页通过 SSE 实时更新
-- Telegram 频道（合并编辑、置顶摘要、北京时间零点日报）、QQ 官方机器人、SnowLuma / OneBot，以及管理员和运营者私信。所有消息经同一个 outbox 投递
+- Telegram 频道（合并编辑、置顶摘要、北京时间零点日报）、通过 SnowLuma / OneBot 发到 QQ 群，以及管理员和运营者私信。所有消息经同一个 outbox 投递
 - 运营者自助：Bangumi 登录、签发和轮换令牌、试用期自动转正、Telegram 机器人
 - 探针自动更新（minisign 签名）
 
@@ -112,32 +112,9 @@ BGM_USER_AGENT=<UA>
 
 **同一时间只能有一个开着通知的聚合器。** 两个都开的话，每条 Telegram / QQ 告警都会发两遍。影子实例必须设置 `NOTIFY_DRY_RUN=1`。
 
-### QQ 群告警 / QQ Group Alerts
+### QQ 群告警（SnowLuma / OneBot）/ QQ Group Alerts
 
-使用 [QQ 官方机器人](https://q.qq.com)。发群消息需要 `group_openid`（不是群号），它只会出现在事件回调里，所以要先接好回调、拿到 ID，再启用告警：
-
-1. 在开放平台创建机器人，把聚合器服务器的公网出口 IP 加入 IP 白名单。`aggregator.env` 先只填 `QQ_BOT_APPID` 和 `QQ_BOT_SECRET`，然后部署。此时告警还没有启用，但 `POST /api/qqbot/callback` 已经可以接收回调。
-2. 在开放平台的回调配置里填写 `https://<你的域名>/api/qqbot/callback`，订阅群事件（`GROUP_AND_C2C_EVENT`）。保存时平台会验证这个地址。
-3. 把机器人拉进目标群，或者在群里 @ 它。聚合器会把 `group_openid` 写进日志：`journalctl -u bangumi-aggregator | grep group_openid`。
-4. 把它填进 `QQ_GROUP_OPENID`，重启服务。日志出现 `qq notifications enabled` 就表示已启用。
-
-说明：
-- 回调接口会校验签名，但只写日志，从不根据事件做任何操作。
-- 消息里的域名写成全角点（`bgm．tv`），因为平台会拒发带有未报备域名的消息。
-- 机器人上线审核通过之前，只能在沙箱群里使用。
-
-Uses the official QQ bot. Group messages need a `group_openid`, which only appears in event callbacks:
-
-1. Deploy with `QQ_BOT_APPID` and `QQ_BOT_SECRET` only, with the server's egress IP whitelisted on the platform.
-2. Point the bot's callback URL at `/api/qqbot/callback`.
-3. Add the bot to the group, or @ it there, and read `group_openid` from the aggregator log.
-4. Set `QQ_GROUP_OPENID` and restart.
-
-The bot posts outage/recovery alerts only (no daily report or pinned summary), using the same debounce and alert rules as Telegram.
-
-### SnowLuma / OneBot 群告警
-
-也可以通过登录了 QQ 的 [SnowLuma](https://snowluma.github.io/zh/docs/guide/configuration) 接入群聊。在目标群里 @ 这个 QQ 账号，聚合器会引用该消息，回复实时登录检查状态和状态页地址；没有近期探针数据时显示未知。SnowLuma 也可以在群里推送主站认证端点的中断与恢复，以及维基小组的新帖。
+QQ 群通过登录了 QQ 的 [SnowLuma](https://snowluma.github.io/zh/docs/guide/configuration) 接入群聊。在目标群里 @ 这个 QQ 账号，聚合器会引用该消息，回复实时登录检查状态和状态页地址；没有近期探针数据时显示未知。SnowLuma 也可以在群里推送主站认证端点的中断与恢复，以及维基小组的新帖。
 
 在 `aggregator.env` 中配置：
 
@@ -145,12 +122,13 @@ The bot posts outage/recovery alerts only (no daily report or pinned summary), u
 ONEBOT_HTTP_URL=http://127.0.0.1:13000      # 发送消息、健康检查
 ONEBOT_WS_URL=ws://127.0.0.1:13001          # 监听群消息里的 @（可选）
 ONEBOT_ACCESS_TOKEN=<SnowLuma 的 accessToken>
-ONEBOT_GROUP_ID=<普通 QQ 群号，不是 group_openid>
-# QQ_ALERT_VIA=auto|onebot|official|both|none
+ONEBOT_GROUP_ID=<普通 QQ 群号>
+# QQ_ALERT_VIA=onebot|none
 ```
 
 - `ONEBOT_HTTP_URL` 和 `ONEBOT_ACCESS_TOKEN` 必须一起配置。`ONEBOT_GROUP_ID` 可以暂时不填，这时只监控连接状态，方便先完成 QQ 登录。
-- 群告警走哪个机器人由 `QQ_ALERT_VIA` 决定。默认 `auto`：配置了 `QQ_GROUP_OPENID` 时由官方机器人发，否则由 OneBot 发。同一个事件不会两边都发。
+- `QQ_ALERT_VIA` 默认 `onebot`：由聚合器经 OneBot 推送中断和恢复。设为 `none` 时只回复 @、播报维基新帖和做健康检查，群告警交给别的程序（比如旧的 `onebot-mentions.mjs`），避免重复。
+- QQ 官方机器人的支持已经移除。`QQ_BOT_APPID`、`QQ_BOT_SECRET`、`QQ_GROUP_OPENID` 会被忽略并在日志里提示；`QQ_ALERT_VIA=official` 或 `both` 会让聚合器拒绝启动。
 - 管理员掉线提醒发到 `TELEGRAM_ADMIN_CHAT_ID`。聚合器每分钟检查一次 `get_status` 的 `online` / `good` 和目标群信息，连续两次异常或恢复才通知。管理员需要先和这个 Telegram bot 开始过聊天。
 - OneBot 发送只做一次：传输出错时不重试，避免群里出现重复消息。
 
@@ -221,7 +199,6 @@ cargo run -p bgs-tools -- import-incidents checks.csv -o incidents.sql   # 检�
 | `GET` | `/api/feed.atom` | Atom feed (last 50 non-ok days) |
 | `GET` | `/api/incidents` | Archived incidents (`from`/`to` unix bounds, or `months`) |
 | `GET`/`POST` | `/api/reactions` | Emoji reactions |
-| `POST` | `/api/qqbot/callback` | QQ bot webhook (logs `group_openid` only) |
 | `GET` | `/auth/bangumi/login`, `/auth/bangumi/callback`; `POST /auth/logout` | Bangumi OAuth sign-in for operators |
 | `*` | `/api/console/*` | Operator console API (session cookie; writes need a same-origin `Origin`) |
 | `GET` | `/`, `/stats`, `/history`, `/console` | SPA frontend |

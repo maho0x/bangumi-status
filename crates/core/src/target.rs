@@ -57,7 +57,7 @@ pub struct Target {
     pub online: bool,
 
     // Aggregator side.
-    /// Announce transitions on Telegram, QQ and OneBot.
+    /// Announce transitions on Telegram and in the QQ group (OneBot).
     pub alert: bool,
 }
 

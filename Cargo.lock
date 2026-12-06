@@ -214,7 +214,6 @@ dependencies = [
  "bytes",
  "chacha20poly1305",
  "clap",
- "ed25519-dalek",
  "futures-util",
  "hex",
  "http-body-util",
