@@ -6,3 +6,4 @@ CLAUDE.md
 *.pem
 /aggregator
 .claude/
+/target/

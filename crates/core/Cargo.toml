@@ -1,0 +1,18 @@
+[package]
+name = "bgs-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bgs-proto = { version = "2.0.0", path = "../proto" }
+jiff = "1.1.0"
+serde = { version = "1.0.229", features = ["derive"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1.0.154"
+insta = { version = "1.49.0", features = ["json"] }

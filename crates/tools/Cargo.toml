@@ -1,0 +1,17 @@
+[package]
+name = "bgs-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+bgs-core = { version = "2.0.0", path = "../core" }
+bgs-proto = { version = "2.0.0", path = "../proto", features = ["ts"] }
+clap = { version = "4.6.10", features = ["derive"] }
+csv = "1.4.0"
+serde = { version = "1.0.229", features = ["derive"] }
+
+[lints]
+workspace = true
