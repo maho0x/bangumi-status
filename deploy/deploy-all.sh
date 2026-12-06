@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # One-shot: build + deploy aggregator to the configured production host + deploy probes.
+# Never run this while a second aggregator with notifications on is up (a
+# shadow instance must use NOTIFY_DRY_RUN=1): both would send every alert.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -13,7 +15,7 @@ SINGAPORE_PROBE_SSH_KEY="${SINGAPORE_PROBE_SSH_KEY:-${AGGREGATOR_SSH_KEY:-}}"
 ./deploy/build.sh
 ./deploy/deploy-aggregator.sh
 
-# Give Caddy a moment to get certs. Tolerate cold-start errors and retry.
+# Tolerate cold-start errors and retry.
 echo ">> waiting for https://bgm-status.ry.mk/api/health to answer"
 for i in 1 2 3 4 5 6 7 8; do
   if curl -sf -m 8 https://bgm-status.ry.mk/api/health >/dev/null; then

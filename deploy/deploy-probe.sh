@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Deploy probe binary + systemd unit to a remote host.
+# Deploy probe binary + systemd unit to a remote host (the maintainer's own
+# probes; third parties use scripts/setup-probe.sh or Docker).
 # Usage: deploy-probe.sh <ssh-host> <probe-id> <region> [arch]
 #   arch defaults to amd64. Use arm64 for Osaka-3.
-# Optional env: PROBE_SSH_PORT=15000 PROBE_SSH_KEY=/path/to/key
+# Token: PROBE_TOKEN (issued for exactly this probe in /console) or the
+# legacy shared INGEST_SECRET.
+# Optional env: PROBE_SSH_PORT=15000 PROBE_SSH_KEY=/path/to/key AGG_URL=...
 set -euo pipefail
 
 HOST="${1:?ssh host required, e.g. Tokyo-1}"
@@ -21,9 +24,13 @@ INFO="$ROOT/info"
 
 ENV_FILE="$ROOT/dist/probe.env.$PID"
 
-AGG_URL="${AGG_URL:-https://bgm-status.ry.mk/api/ingest}"
-if [[ -z "${INGEST_SECRET:-}" ]]; then
-  echo "INGEST_SECRET must be set in environment"; exit 1
+AGG_URL="${AGG_URL:-https://bgm-status.ry.mk}"
+if [[ -n "${PROBE_TOKEN:-}" ]]; then
+  TOKEN_LINE="PROBE_TOKEN=$PROBE_TOKEN"
+elif [[ -n "${INGEST_SECRET:-}" ]]; then
+  TOKEN_LINE="INGEST_SECRET=$INGEST_SECRET"
+else
+  echo "set PROBE_TOKEN (from /console) or INGEST_SECRET"; exit 1
 fi
 
 SSH=(ssh -p "$PROBE_SSH_PORT")
@@ -45,8 +52,9 @@ cs=json.loads(sys.argv[1])
 print('; '.join(f\"{c['name']}={c['value']}\" for c in cs))
 " "$BGM_COOKIE_JSON")
 
-printf 'PROBE_ID=%s\nREGION=%s\nAGG_URL=%s\nINGEST_SECRET=%s\nBGM_USER_AGENT=%s\nBGM_COOKIE=%s\nBGM_API_TOKEN=%s\n' \
-  "$PID" "$REGION" "$AGG_URL" "$INGEST_SECRET" "$BGM_USER_AGENT" "$BGM_COOKIE" "$BGM_API_TOKEN" \
+umask 077
+printf 'PROBE_ID=%s\nREGION=%s\nAGG_URL=%s\n%s\nBGM_USER_AGENT=%s\nBGM_COOKIE=%s\nBGM_API_TOKEN=%s\n' \
+  "$PID" "$REGION" "$AGG_URL" "$TOKEN_LINE" "$BGM_USER_AGENT" "$BGM_COOKIE" "$BGM_API_TOKEN" \
   > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 

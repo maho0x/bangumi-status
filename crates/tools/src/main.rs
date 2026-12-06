@@ -2,6 +2,8 @@
 //!
 //! - `replay`: runs the v2 engine over exported raw checks and compares the
 //!   incidents it would have produced with the Go aggregator's archive.
+//! - `import-incidents`: rebuilds incident history from an archived dump's
+//!   checks, as SQL to apply to the live database.
 //! - `gen-ts`: writes the frontend's API types from the Rust wire model.
 //! - `release-key` / `sign-release`: the probe self-update signing key and
 //!   release manifests.
@@ -46,6 +48,25 @@ enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// Rebuild incident history from an archived dump's raw checks.
+    ///
+    /// `checks` is dropped after ~35 days, so history older than that only
+    /// survives in dumps. Restore one into a scratch database, export its
+    /// checks (same CSV as `replay`), and this replays them through the
+    /// engine and writes an idempotent SQL upsert for the live database's
+    /// `incidents` table. Components come from the dump itself, so retired
+    /// targets keep their history. The engine starts cold, so incidents
+    /// starting within --warmup of the first sample are skipped: an
+    /// overlapping dump that was already warm then contributes them.
+    ImportIncidents {
+        checks: PathBuf,
+        /// Where to write the SQL.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Minutes after the dump's first sample to ignore.
+        #[arg(long, default_value_t = 30)]
+        warmup: i64,
+    },
     /// Write web/src/lib/api-types.ts.
     GenTs {
         #[arg(default_value = "web/src/lib/api-types.ts")]
@@ -76,6 +97,7 @@ enum Cmd {
 fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Replay { checks, go_incidents, since, list } => replay(checks, go_incidents, since, list),
+        Cmd::ImportIncidents { checks, out, warmup } => import_incidents(checks, out, warmup),
         Cmd::GenTs { out } => gen_ts::write(&out),
         Cmd::ReleaseKey => {
             let key = release::Key::generate();
@@ -106,8 +128,9 @@ struct Row {
     kind: String,
     #[allow(dead_code)]
     status: String,
-    latency_ms: i64,
-    http_code: i64,
+    /// Empty when NULL in the export.
+    latency_ms: Option<i64>,
+    http_code: Option<i64>,
     err: String,
 }
 
@@ -132,38 +155,7 @@ fn replay(checks: PathBuf, go: Option<PathBuf>, since: Option<String>, list: boo
     };
     let params = Params::default();
     let standing = |_: &str| Standing::Active;
-    let mut replays: BTreeMap<ComponentKey, Replay<'_>> = BTreeMap::new();
-    let mut last_ts = 0;
-    let mut rdr = csv::ReaderBuilder::new().has_headers(false).from_reader(File::open(&checks)?);
-    let mut rows = 0usize;
-    for row in rdr.deserialize::<Row>() {
-        let r = row?;
-        let Some(kind) = Kind::parse(&r.kind) else { continue };
-        if !target::monitored(&r.domain, kind) {
-            continue;
-        }
-        let status = Status::parse(&r.status).unwrap_or(Status::None);
-        let (class, signature) = evidence::classify_v1(kind, status, r.http_code, &r.err);
-        let ev = Evidence {
-            ts: r.ts,
-            probe: r.probe,
-            region: r.region,
-            class,
-            latency_ms: r.latency_ms,
-            http_code: (r.http_code != 0).then_some(r.http_code),
-            detail: (!r.err.is_empty()).then_some(r.err),
-            signature,
-            capable: false,
-            cred_fp: None,
-        };
-        let key = ComponentKey::new(r.domain, kind);
-        replays.entry(key.clone()).or_insert_with(|| Replay::new(key, 20, &standing, &params)).observe(ev);
-        last_ts = last_ts.max(r.ts);
-        rows += 1;
-    }
-    for r in replays.values_mut() {
-        r.advance(last_ts);
-    }
+    let Loaded { replays, last_ts, rows, .. } = load(&checks, false, &standing, &params)?;
     println!("replayed {rows} checks up to {}", fmt_ts(last_ts));
 
     let go = match go {
@@ -233,6 +225,126 @@ fn replay(checks: PathBuf, go: Option<PathBuf>, since: Option<String>, list: boo
         }
     }
     Ok(())
+}
+
+/// Raw checks replayed through one engine per component.
+struct Loaded<'a> {
+    replays: BTreeMap<ComponentKey, Replay<'a>>,
+    first_ts: i64,
+    last_ts: i64,
+    rows: usize,
+}
+
+/// Reads exported checks (CSV, no header: ts,probe,region,domain,kind,status,
+/// latency_ms,http_code,err) and advances every engine to the last sample.
+/// `all` keeps components no longer monitored.
+fn load<'a>(
+    path: &std::path::Path,
+    all: bool,
+    standing: &'a dyn Fn(&str) -> Standing,
+    params: &'a Params,
+) -> Result<Loaded<'a>> {
+    let mut l = Loaded { replays: BTreeMap::new(), first_ts: i64::MAX, last_ts: 0, rows: 0 };
+    let mut rdr = csv::ReaderBuilder::new().has_headers(false).from_reader(File::open(path)?);
+    for row in rdr.deserialize::<Row>() {
+        let r = row?;
+        let Some(kind) = Kind::parse(&r.kind) else { continue };
+        if !all && !target::monitored(&r.domain, kind) {
+            continue;
+        }
+        let status = Status::parse(&r.status).unwrap_or(Status::None);
+        let http_code = r.http_code.unwrap_or(0);
+        let (class, signature) = evidence::classify_v1(kind, status, http_code, &r.err);
+        let ev = Evidence {
+            ts: r.ts,
+            probe: r.probe,
+            region: r.region,
+            class,
+            latency_ms: r.latency_ms.unwrap_or(0),
+            http_code: (http_code != 0).then_some(http_code),
+            detail: (!r.err.is_empty()).then_some(r.err),
+            signature,
+            capable: false,
+            cred_fp: None,
+        };
+        let key = ComponentKey::new(r.domain, kind);
+        l.replays.entry(key.clone()).or_insert_with(|| Replay::new(key, 20, standing, params)).observe(ev);
+        l.first_ts = l.first_ts.min(r.ts);
+        l.last_ts = l.last_ts.max(r.ts);
+        l.rows += 1;
+    }
+    for r in l.replays.values_mut() {
+        r.advance(l.last_ts);
+    }
+    Ok(l)
+}
+
+fn import_incidents(checks: PathBuf, out: PathBuf, warmup_min: i64) -> Result<()> {
+    let params = Params::default();
+    let standing = |_: &str| Standing::Active;
+    let l = load(&checks, true, &standing, &params)?;
+    anyhow::ensure!(l.rows > 0, "no checks in {}", checks.display());
+    let floor = l.first_ts + warmup_min * 60;
+    eprintln!(
+        "dump covers {} → {} CST ({} components), skipping incidents starting before {}",
+        fmt_ts(l.first_ts),
+        fmt_ts(l.last_ts),
+        l.replays.len(),
+        fmt_ts(floor)
+    );
+    let mut values = Vec::new();
+    let mut skipped = 0;
+    for (key, r) in &l.replays {
+        for inc in collect(r, l.last_ts) {
+            if inc.start_ts < floor {
+                skipped += 1;
+                continue;
+            }
+            // Still open when the dump ends: close it at its last bad sample;
+            // the live engine owns anything that is really still going on.
+            let end = inc.end_ts.unwrap_or(inc.last_bad_ts).max(inc.start_ts);
+            values.push(format!(
+                "  ({},{},{},{},{},{},{},{},{},{},'import')",
+                lit(&key.domain),
+                lit(key.kind.as_str()),
+                inc.start_ts,
+                end,
+                lit(inc.status.as_str()),
+                inc.peak_down,
+                inc.peak_total,
+                lit(inc.r#type.as_str()),
+                lit(&inc.reason),
+                end
+            ));
+        }
+    }
+    eprintln!("{} incidents ({skipped} skipped inside the warm-up)", values.len());
+    let mut sql = String::from(
+        "-- Incident history rebuilt from an archived checks dump by `bgs-tools import-incidents`.\n\
+         -- Idempotent: re-running only extends windows, never duplicates them.\n\
+         -- Rows the live engine owns (source = 'engine') are left alone.\n",
+    );
+    if !values.is_empty() {
+        sql += "BEGIN;\nINSERT INTO incidents (domain, kind, start_ts, end_ts, status, peak_down, peak_total, type, reason, resolved_ts, source) VALUES\n";
+        sql += &values.join(",\n");
+        sql += "\nON CONFLICT (domain, kind, start_ts) DO UPDATE SET
+  end_ts      = GREATEST(incidents.end_ts, excluded.end_ts),
+  resolved_ts = GREATEST(incidents.resolved_ts, excluded.resolved_ts),
+  status      = CASE WHEN 'down' IN (incidents.status, excluded.status) THEN 'down' ELSE excluded.status END,
+  peak_down   = GREATEST(incidents.peak_down, excluded.peak_down),
+  peak_total  = GREATEST(incidents.peak_total, excluded.peak_total)
+WHERE incidents.source <> 'engine';
+COMMIT;
+";
+    }
+    std::fs::write(&out, sql).with_context(|| format!("write {}", out.display()))?;
+    eprintln!("wrote {}", out.display());
+    Ok(())
+}
+
+/// A SQL string literal.
+fn lit(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
 }
 
 /// Final state of every incident the replay produced, oldest first.

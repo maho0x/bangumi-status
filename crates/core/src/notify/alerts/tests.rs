@@ -1,6 +1,6 @@
-//! The Go notifiers' golden transcripts (`internal/telegram/testdata`,
-//! `internal/qq/testdata`), replayed as engine events. Times are masked the
-//! way the Go harness masked them.
+//! The Go notifiers' golden transcripts (`crates/core/testdata/*_golden.json`,
+//! recorded by the Go test suite before it was retired), replayed as engine
+//! events. Times are masked the way the Go harness masked them.
 
 use std::collections::BTreeMap;
 

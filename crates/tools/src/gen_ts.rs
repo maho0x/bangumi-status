@@ -1,5 +1,5 @@
-//! Generates `web/src/lib/api-types.ts` from the Rust wire model (replaces
-//! tygo). Every exported type lands in one file, as the frontend expects.
+//! Generates `web/src/lib/api-types.ts` from the Rust wire model. Every
+//! exported type lands in one file, as the frontend expects.
 
 use std::path::Path;
 

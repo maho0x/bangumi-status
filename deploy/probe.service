@@ -8,6 +8,9 @@ Type=simple
 DynamicUser=yes
 EnvironmentFile=/etc/bangumi-status/probe.env
 ExecStart=/opt/bangumi-status/probe
+# Self-update stages signed releases here ($STATE_DIRECTORY); the install
+# directory stays read-only. AUTO_UPDATE=false in probe.env turns it off.
+StateDirectory=bangumi-probe
 Restart=on-failure
 RestartSec=10s
 StandardOutput=journal
