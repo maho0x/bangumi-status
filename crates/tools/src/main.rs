@@ -3,6 +3,8 @@
 //! - `replay`: runs the v2 engine over exported raw checks and compares the
 //!   incidents it would have produced with the Go aggregator's archive.
 //! - `gen-ts`: writes the frontend's API types from the Rust wire model.
+//! - `release-key` / `sign-release`: the probe self-update signing key and
+//!   release manifests.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -17,6 +19,7 @@ use bgs_proto::{Kind, Status};
 use clap::{Parser, Subcommand};
 
 mod gen_ts;
+mod release;
 
 #[derive(Parser)]
 #[command(about = "Bangumi Status offline tools")]
@@ -48,12 +51,49 @@ enum Cmd {
         #[arg(default_value = "web/src/lib/api-types.ts")]
         out: PathBuf,
     },
+    /// Generate a release signing key. Prints the public key (build probes
+    /// with it as BGS_RELEASE_PUBKEY) and the secret (store it only as the
+    /// CI secret BGS_RELEASE_SECRET).
+    ReleaseKey,
+    /// Sign probe binaries and print the release manifest (JSON) the
+    /// aggregator serves via PROBE_RELEASE_URL. Writes `<file>.minisig` next
+    /// to each binary.
+    SignRelease {
+        #[arg(long)]
+        version: String,
+        /// Where the binaries will be downloadable, e.g. a GitHub release's
+        /// download URL.
+        #[arg(long)]
+        base_url: String,
+        /// `TARGET=FILE` pairs, e.g. `x86_64-unknown-linux-musl=dist/bgs-probe-x86_64-unknown-linux-musl`.
+        #[arg(required = true)]
+        files: Vec<String>,
+        #[arg(long, env = "BGS_RELEASE_SECRET", hide_env_values = true)]
+        secret: String,
+    },
 }
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Replay { checks, go_incidents, since, list } => replay(checks, go_incidents, since, list),
         Cmd::GenTs { out } => gen_ts::write(&out),
+        Cmd::ReleaseKey => {
+            let key = release::Key::generate();
+            println!("BGS_RELEASE_PUBKEY={}", key.public());
+            println!("BGS_RELEASE_SECRET={}", key.secret());
+            Ok(())
+        }
+        Cmd::SignRelease { version, base_url, files, secret } => {
+            let key = release::Key::from_secret(&secret)?;
+            let files: Vec<(String, PathBuf)> = files
+                .iter()
+                .map(|f| f.split_once('=').map(|(t, p)| (t.to_string(), PathBuf::from(p))).context("want TARGET=FILE"))
+                .collect::<Result<_>>()?;
+            let refs: Vec<(String, &std::path::Path)> = files.iter().map(|(t, p)| (t.clone(), p.as_path())).collect();
+            let m = release::manifest(&key, &version, &base_url, &refs)?;
+            println!("{}", serde_json::to_string_pretty(&m)?);
+            Ok(())
+        }
     }
 }
 

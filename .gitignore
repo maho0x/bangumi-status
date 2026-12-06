@@ -1,5 +1,5 @@
 .ingest_secret
-dist/
+/dist/
 info
 .ssh/
 CLAUDE.md

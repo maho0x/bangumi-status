@@ -6,6 +6,8 @@ pub mod cache;
 pub mod config;
 pub mod http;
 pub mod monitor;
+pub mod net;
+pub mod release;
 pub mod status;
 pub mod store;
 

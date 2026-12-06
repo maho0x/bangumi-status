@@ -12,27 +12,44 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      SQLX_OFFLINE: 'true'
+      # Public half of the probe update key (a repository variable). Probes
+      # built without it never self-update.
+      BGS_RELEASE_PUBKEY: ${{ vars.BGS_RELEASE_PUBKEY }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: go.mod
-
+          targets: x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-
-      - name: Check
-        run: |
-          go vet ./...
-          go test ./...
-          (cd web && npm ci && npm run check)
+      - name: Install zig and cargo-zigbuild
+        run: pip install ziglang cargo-zigbuild
 
       - name: Build binaries
-        run: bash deploy/build.sh
+        run: |
+          export BGS_VERSION="${GITHUB_REF_NAME#v}"
+          bash deploy/build.sh
+
+      - name: Sign probe release
+        env:
+          BGS_RELEASE_SECRET: ${{ secrets.BGS_RELEASE_SECRET }}
+        run: |
+          if [ -z "$BGS_RELEASE_SECRET" ] || [ -z "$BGS_RELEASE_PUBKEY" ]; then
+            echo "::warning::BGS_RELEASE_SECRET / BGS_RELEASE_PUBKEY not configured; probes will not be offered this release"
+            exit 0
+          fi
+          cargo run -q --release -p bgs-tools -- sign-release \
+            --version "${GITHUB_REF_NAME#v}" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}" \
+            x86_64-unknown-linux-musl=dist/probe-linux-amd64 \
+            aarch64-unknown-linux-musl=dist/probe-linux-arm64 \
+            > dist/probe-release.json
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -41,6 +58,9 @@ jobs:
             dist/aggregator-linux-amd64
             dist/probe-linux-amd64
             dist/probe-linux-arm64
+            dist/*.minisig
+            dist/probe-release.json
+          fail_on_unmatched_files: false
           generate_release_notes: true
 
   docker:

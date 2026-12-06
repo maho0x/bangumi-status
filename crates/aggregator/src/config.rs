@@ -165,42 +165,13 @@ pub fn var(name: &str) -> Option<String> {
 
 fn duration(name: &str, fallback: Duration, floor: Duration) -> Duration {
     let Some(raw) = var(name) else { return fallback };
-    match parse_go_duration(&raw) {
+    match bgs_core::compat::go_duration(&raw) {
         Some(d) if d >= floor => d,
         _ => {
             tracing::warn!(env = name, value = raw, ?fallback, "invalid duration, using default");
             fallback
         }
     }
-}
-
-/// Parses the Go duration subset people actually write: `90s`, `5m`, `1h30m`.
-pub fn parse_go_duration(s: &str) -> Option<Duration> {
-    let mut total = 0f64;
-    let mut num = String::new();
-    let mut chars = s.chars().peekable();
-    let mut any = false;
-    while let Some(c) = chars.next() {
-        if c.is_ascii_digit() || c == '.' {
-            num.push(c);
-            continue;
-        }
-        let mut unit = c.to_string();
-        if c == 'm' && chars.peek() == Some(&'s') {
-            unit.push(chars.next()?);
-        }
-        let n: f64 = num.parse().ok()?;
-        num.clear();
-        total += n * match unit.as_str() {
-            "h" => 3600.0,
-            "m" => 60.0,
-            "s" => 1.0,
-            "ms" => 0.001,
-            _ => return None,
-        };
-        any = true;
-    }
-    (any && num.is_empty()).then(|| Duration::from_secs_f64(total))
 }
 
 /// `BGM_COOKIE`, or the header built from a browser export in
@@ -210,24 +181,10 @@ pub fn cookie_from_env() -> Option<String> {
         return Some(c);
     }
     let raw = var("BGM_COOKIE_JSON")?;
-    #[derive(serde::Deserialize)]
-    struct C {
-        #[serde(alias = "Name")]
-        name: String,
-        #[serde(alias = "Value")]
-        value: String,
-    }
-    match serde_json::from_str::<Vec<C>>(&raw) {
-        Ok(cs) => {
-            let s =
-                cs.iter().filter(|c| !c.name.is_empty()).map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>();
-            (!s.is_empty()).then(|| s.join("; "))
-        }
-        Err(err) => {
-            tracing::warn!(%err, "ignoring invalid BGM_COOKIE_JSON");
-            None
-        }
-    }
+    bgs_core::compat::cookie_from_json(&raw).unwrap_or_else(|err| {
+        tracing::warn!(%err, "ignoring invalid BGM_COOKIE_JSON");
+        None
+    })
 }
 
 /// Parses `token1:prefix1;token2:prefix2`. Prefixes must be non-empty (an
@@ -268,14 +225,5 @@ mod tests {
         assert!(parse_token_prefixes("a:").is_err());
         assert!(parse_token_prefixes("a:x;a:y").is_err());
         assert!(parse_token_prefixes("").unwrap().is_empty());
-    }
-
-    #[test]
-    fn go_durations() {
-        assert_eq!(parse_go_duration("90s"), Some(Duration::from_secs(90)));
-        assert_eq!(parse_go_duration("1h30m"), Some(Duration::from_secs(5400)));
-        assert_eq!(parse_go_duration("500ms"), Some(Duration::from_millis(500)));
-        assert_eq!(parse_go_duration("5"), None);
-        assert_eq!(parse_go_duration("5x"), None);
     }
 }

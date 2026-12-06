@@ -9,6 +9,7 @@
 //!   state machine with hysteresis.
 //! - [`uptime`]: the 30-day strip, time-weighted from incident windows.
 
+pub mod compat;
 pub mod cst;
 pub mod engine;
 pub mod evidence;

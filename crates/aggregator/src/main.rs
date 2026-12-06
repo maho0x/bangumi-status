@@ -35,7 +35,7 @@ struct Args {
 #[tokio::main]
 async fn main() {
     init_tracing();
-    if let Err(err) = run(Args::parse()).await {
+    if let Err(err) = run(Args::parse_from(bgs_core::compat::go_flags(std::env::args()))).await {
         tracing::error!(err = format!("{err:#}"), "aggregator failed");
         std::process::exit(1);
     }
@@ -68,6 +68,10 @@ async fn run(args: Args) -> Result<()> {
     tokio::spawn(engine_loop(app.clone()));
     tokio::spawn(refresh_loop(app.clone()));
     tokio::spawn(housekeeping(app.clone()));
+    if let Some(url) = cfg.probe_release_url.clone() {
+        let client = bgs_aggregator::net::http_client(&cfg.bangumi_user_agent, true)?;
+        tokio::spawn(bgs_aggregator::release::run(app.clone(), url, client));
+    }
 
     let addr = listen_addr(&cfg.addr)?;
     let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("listen on {addr}"))?;

@@ -1,5 +1,14 @@
-dist/
+# Secrets never enter the build context.
 info
 .ingest_secret
+.ssh/
+*.pem
+*.env
+.claude/
+# Build outputs and caches.
+.git/
+target/
+dist/
+web/node_modules/
+web/dist/
 deploy/
-web/node_modules
