@@ -8,7 +8,7 @@ We welcome third-party probe nodes. Extra vantage points make the quorum more re
 
 ## 流程 / Overview
 
-1. 打开 **https://bgm-status.ry.mk/console**，用 Bangumi 账号登录。
+1. 打开 **https://bgm-status.ry.mk/console** ，用 Bangumi 账号登录。
 2. 新建探针：填名称和地区，拿到这个探针专用的令牌。
 3. 在服务器上用 Docker 或 `scripts/setup-probe.sh` 运行探针。
 4. 新探针先进入**试用期**，数据照常记录，但不参与判定。24 小时内与其他探针的一致率达到 95% 后自动转正。
