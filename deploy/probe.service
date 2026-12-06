@@ -10,7 +10,10 @@ EnvironmentFile=/etc/bangumi-status/probe.env
 ExecStart=/opt/bangumi-status/probe
 # Self-update stages signed releases here ($STATE_DIRECTORY); the install
 # directory stays read-only. AUTO_UPDATE=false in probe.env turns it off.
+# systemd mounts a DynamicUser= state directory noexec, so it has to be
+# allowed to run them.
 StateDirectory=bangumi-probe
+ExecPaths=/var/lib/bangumi-probe
 Restart=on-failure
 RestartSec=10s
 StandardOutput=journal

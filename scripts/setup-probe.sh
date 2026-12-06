@@ -174,8 +174,10 @@ Type=simple
 DynamicUser=yes
 EnvironmentFile=/etc/bangumi-status/probe.env
 ExecStart=/opt/bangumi-status/probe${ARGS}
-# Signed self-updates are staged here; /opt stays read-only.
+# Signed self-updates are staged here; /opt stays read-only. systemd mounts
+# a DynamicUser= state directory noexec, so it has to be allowed to run them.
 StateDirectory=bangumi-probe
+ExecPaths=/var/lib/bangumi-probe
 Restart=on-failure
 RestartSec=10s
 StandardOutput=journal

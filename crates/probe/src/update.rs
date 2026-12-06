@@ -246,7 +246,15 @@ fn exec(path: &Path) -> Result<()> {
     {
         use std::os::unix::process::CommandExt;
         let err = std::process::Command::new(path).args(std::env::args_os().skip(1)).env(HANDED_OVER, "1").exec();
-        Err(err).with_context(|| format!("exec {}", path.display()))
+        // systemd mounts a DynamicUser= unit's StateDirectory noexec; the
+        // unit needs ExecPaths= for it (setup-probe.sh writes that).
+        let hint = if err.kind() == std::io::ErrorKind::PermissionDenied {
+            "; the directory is probably mounted noexec: add ExecPaths=<that directory> to the unit, \
+             or rerun setup-probe.sh, which does"
+        } else {
+            ""
+        };
+        Err(err).with_context(|| format!("exec {}{hint}", path.display()))
     }
     #[cfg(not(unix))]
     {
