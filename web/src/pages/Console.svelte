@@ -79,6 +79,7 @@
   const create = (ev: SubmitEvent) => {
     ev.preventDefault();
     act(async () => {
+      // An empty name gets the first free <region>-<n>.
       issued = await api<IssuedToken>("POST", "/api/console/probes", { suffix: suffix.trim(), region: region.trim() });
       suffix = "";
       region = "";
@@ -111,6 +112,47 @@
   }
 
   const live = $derived(probes.filter((p) => p.standing !== "disabled").length);
+
+  // Whether the probe behind the token on screen has reported with it yet.
+  const issuedOnline = $derived.by(() => {
+    if (!issued) return false;
+    const p = probes.find((x) => x.name === issued!.probe);
+    return !!p && p.last_seen >= issued.issued_at;
+  });
+  // While the token is on screen, watch for the first report (up to 10 min).
+  $effect(() => {
+    if (!issued || issuedOnline) return;
+    const until = Date.now() + 10 * 60_000;
+    const timer = setInterval(async () => {
+      if (Date.now() > until) return clearInterval(timer);
+      try {
+        probes = await api<ConsoleProbe[]>("GET", "/api/console/probes");
+      } catch {
+        /* try again on the next tick */
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  });
+
+  // Suggestions only: any ISO 3166-1 alpha-2 code is accepted.
+  const COMMON_REGIONS = ["jp", "hk", "tw", "sg", "kr", "us", "ca", "de", "fr", "nl", "gb", "fi", "pl", "au", "in", "th", "vn", "my", "id", "ph", "ru", "br", "cn"];
+  const regionNames = (() => {
+    try {
+      return new Intl.DisplayNames(["zh-CN"], { type: "region" });
+    } catch {
+      return null;
+    }
+  })();
+  function regionName(code: string): string {
+    if (!/^[a-z]{2}$/i.test(code)) return "";
+    try {
+      const name = regionNames?.of(code.toUpperCase()) ?? "";
+      return name.toUpperCase() === code.toUpperCase() ? "" : name;
+    } catch {
+      return "";
+    }
+  }
+  const CONTRIBUTING = "https://github.com/maho0x/bangumi-status/blob/main/CONTRIBUTING-PROBE.md";
 
   // --- Admin ------------------------------------------------------------------
   type Tab = "probes" | "operators" | "signatures" | "outbox";
@@ -172,7 +214,7 @@
     <div>
       <h1>探针控制台</h1>
       <p class="hero__intro">
-        用 Bangumi 账号登录，自助创建和管理探针。新探针先进入试用期：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到
+        选个地区、在服务器上运行一条命令，就能加入一个探针。新探针先试用：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到
         95% 后自动转正。
       </p>
     </div>
@@ -200,7 +242,7 @@
     <div class="notice">控制台加载失败，请稍后刷新重试。</div>
   {:else if phase === "signed-out"}
     <div class="card login">
-      <p>探针由社区成员在世界各地运行。登录后，你可以为自己的服务器签发探针令牌、查看每个探针的健康状况，并绑定 Telegram 接收通知。</p>
+      <p>探针由社区成员在世界各地运行。登录后，选个地区新建探针，把给出的一条命令复制到你的服务器上运行即可；之后可以在这里查看探针状态，并绑定 Telegram 接收通知。</p>
       <a class="btn primary" href="/auth/bangumi/login">用 Bangumi 账号登录</a>
     </div>
   {:else if me}
@@ -211,20 +253,63 @@
     {#if issued}
       <div class="card reveal" role="status">
         <div class="reveal-head">
-          <h2>探针 <code>{issued.probe}</code> 的令牌</h2>
-          <button class="link-btn" type="button" onclick={() => (issued = null)}>我已保存</button>
+          <h2>探针 <code>{issued.probe}</code> <span class="region num">{issued.region.toUpperCase()}</span></h2>
+          <button class="link-btn" type="button" onclick={() => (issued = null)}>我已保存，关闭</button>
         </div>
-        <p class="warn">令牌只显示这一次，服务器只保存它的哈希。丢失后只能重新签发。</p>
-        <div class="field">
-          <span>环境变量（systemd / setup-probe.sh）</span>
-          <pre>{issued.env}</pre>
-          <button class="btn small" type="button" onclick={() => copy(issued!.env)}>复制</button>
-        </div>
-        <div class="field">
-          <span>Docker</span>
-          <pre>{issued.docker}</pre>
-          <button class="btn small" type="button" onclick={() => copy(issued!.docker)}>复制</button>
-        </div>
+        <p class="warn">命令里带着这个探针的令牌，只显示这一次（服务器只保存哈希）。丢了可以重新签发。</p>
+        <ol class="steps">
+          <li>
+            <strong>在服务器上以 root 运行</strong>
+            <span class="muted">Linux amd64 / arm64；已是 root 可去掉 sudo</span>
+            <div class="cmd">
+              <pre>{issued.install}</pre>
+              <button class="btn small" type="button" onclick={() => copy(issued!.install)}>复制</button>
+            </div>
+            <details>
+              <summary>改用 Docker</summary>
+              <div class="cmd">
+                <pre>{issued.docker}</pre>
+                <button class="btn small" type="button" onclick={() => copy(issued!.docker)}>复制</button>
+              </div>
+              <p>容器不会自动更新。有新版本时控制台和机器人会提醒你，<code>docker pull</code> 后重建容器即可。</p>
+            </details>
+            <details>
+              <summary>手动配置（compose、自己写环境变量文件）</summary>
+              <div class="cmd">
+                <pre>{issued.env}</pre>
+                <button class="btn small" type="button" onclick={() => copy(issued!.env)}>复制</button>
+              </div>
+            </details>
+          </li>
+          <li>
+            <strong>等它上线</strong>
+            <p class="live">
+              {#if issuedOnline}
+                <span class="status-dot status-ok"></span> 已上线 · 试用期中。这页可以关掉了。
+              {:else}
+                <span class="status-dot"></span> 等待首次上报…（运行命令后一分钟内）
+              {/if}
+            </p>
+          </li>
+          <li>
+            <strong>可选：也检测登录状态</strong>
+            <p>
+              不加凭据时探针只检测公开页面，这样也很有用。想检测登录态，在浏览器里登录 bangumi.tv，复制任一请求的
+              <code>Cookie</code> 请求头和这个浏览器的 User-Agent，加在命令前再运行一次（其他设置会保留）：
+            </p>
+            <pre>curl -fsSL {me.agg_url}/install-probe.sh | sudo BGM_COOKIE='chii_auth=…; chii_sid=…' BGM_USER_AGENT='…' bash</pre>
+            <p>
+              {#if me.operator.share_oauth && me.oauth_stored}
+                API 的登录检测用你的 Bangumi 授权，不用另外准备令牌。
+              {:else if me.operator.share_oauth}
+                API 的登录检测会用你的 Bangumi 授权，但服务器上暂时没有有效授权：退出后重新登录一次即可。
+              {:else}
+                API 的登录检测：打开下方「把我的 Bangumi 授权交给我的探针」，就不用准备 <code>BGM_API_TOKEN</code>。
+              {/if}
+              用 Docker 的话，把它们作为 <code>-e</code> 参数加上后重建容器。<a href={CONTRIBUTING} target="_blank" rel="noopener">详细说明</a>
+            </p>
+          </li>
+        </ol>
       </div>
     {/if}
 
@@ -269,23 +354,34 @@
         </table>
       </div>
     {:else}
-      <p class="empty">还没有探针。</p>
+      <p class="empty">还没有探针。在下面选个地区就能新建一个。</p>
     {/if}
 
     <form class="card create" onsubmit={create}>
       <label>
-        <span>名称</span>
-        <span class="prefixed">
-          <span class="prefix num">{me.operator.slug}-</span>
-          <input bind:value={suffix} required maxlength="32" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="tokyo-1" autocomplete="off" />
-        </span>
+        <span>地区 <em class="region-name">{regionName(region.trim())}</em></span>
+        <input class="region-input" list="regions" bind:value={region} required maxlength="2" placeholder="jp" autocomplete="off" />
+        <datalist id="regions">
+          {#each COMMON_REGIONS as c (c)}<option value={c}>{regionName(c)}</option>{/each}
+        </datalist>
       </label>
       <label>
-        <span>地区</span>
-        <input class="region-input" bind:value={region} required maxlength="2" placeholder="jp" autocomplete="off" />
+        <span>名称（可选）</span>
+        <span class="prefixed">
+          <span class="prefix num">{me.operator.slug}-</span>
+          <input
+            bind:value={suffix}
+            maxlength="32"
+            pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
+            placeholder={/^[a-z]{2}$/i.test(region.trim()) ? `${region.trim().toLowerCase()}-1` : "留空自动命名"}
+            autocomplete="off"
+          />
+        </span>
       </label>
       <button class="btn primary" type="submit" disabled={busy || live >= me.max_probes}>新建探针</button>
-      <p class="hint">名称用小写字母、数字和 -；地区是服务器所在国家的 ISO 3166-1 两位代码。中国大陆（cn）的探针只记录不投票。</p>
+      <p class="hint">
+        地区是服务器所在国家的 ISO 3166-1 两位代码，中国大陆（cn）的探针只记录不投票。名称用小写字母、数字和 -，留空时自动取「地区-序号」。
+      </p>
     </form>
 
     <div class="section-head"><h2>设置</h2></div>
@@ -321,7 +417,7 @@
         <div>
           <strong>把我的 Bangumi 授权交给我的探针</strong>
           <p>
-            开启后，你的 v2 探针用你的 OAuth 令牌做 API 登录检测，不必在服务器上放 token，服务器会自动续期。
+            你的探针用你登录时的 Bangumi 授权做 API 登录检测，服务器自动续期，不必在服务器上放 <code>BGM_API_TOKEN</code>。授权只下发给你自己的探针。新运营者默认开启。
             {#if !me.oauth_stored}<br /><em>服务器上没有你的有效授权，请重新登录后再开启。</em>{/if}
           </p>
         </div>
@@ -516,8 +612,16 @@
   .reveal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .reveal h2 { font-size: 15px; }
   .warn { margin: 8px 0 12px !important; color: var(--text) !important; }
-  .field { margin-top: 10px; }
-  .field > span { color: var(--text-faint); font-size: 12px; }
+  .steps { display: grid; gap: 16px; margin: 0; padding-left: 20px; }
+  .steps li > strong { margin-right: 8px; font-size: 13.5px; }
+  .steps p { margin-top: 4px; }
+  .steps code { font-size: 12px; }
+  .cmd { display: flex; align-items: start; gap: 8px; }
+  .cmd pre { flex: 1; min-width: 0; }
+  .cmd .btn { margin-top: 6px; }
+  details { margin-top: 6px; font-size: 12.5px; }
+  summary { color: var(--text-dim); cursor: pointer; }
+  .live { display: flex; align-items: center; gap: 6px; color: var(--text) !important; }
 
   .table-wrap { margin-bottom: 18px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -570,7 +674,8 @@
     font-size: 12.5px;
   }
   .prefixed input { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-  .region-input { width: 64px; text-transform: lowercase; }
+  .region-input { width: 88px; text-transform: lowercase; }
+  .region-name { color: var(--text-dim); font-style: normal; }
   .hint { margin: 0 2px 14px; color: var(--text-faint); font-size: 12px; }
 
   .settings { display: grid; gap: 16px; }

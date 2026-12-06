@@ -84,8 +84,8 @@ async fn operators_manage_their_probes() {
     // Slugs avoid legacy namespaces and taken names.
     assert_eq!(probes::assign_slug(&app, "PC", 7).await.unwrap(), "u7");
     assert_eq!(probes::assign_slug(&app, "Bob_the.Builder", 8).await.unwrap(), "bob-the-builder");
-    let alice = store.insert_operator(1, "alice", "Alice", "alice", now).await.unwrap();
-    let bob = store.insert_operator(2, "bob", "Bob", "bob", now).await.unwrap();
+    let alice = store.insert_operator(1, "alice", "Alice", "alice", false, now).await.unwrap();
+    let bob = store.insert_operator(2, "bob", "Bob", "bob", false, now).await.unwrap();
     assert_eq!(probes::assign_slug(&app, "alice", 9).await.unwrap(), "u9");
     for (op, token) in [(&alice, "sa"), (&bob, "sb")] {
         store.create_session(&hash_token(token), op.id, now, now + 3600).await.unwrap();
@@ -109,6 +109,16 @@ async fn operators_manage_their_probes() {
     let issued: IssuedToken = serde_json::from_slice(&body).unwrap();
     assert_eq!((issued.probe.as_str(), issued.region.as_str()), ("bob-tokyo", "jp"));
     assert!(issued.docker.contains("PROBE_TOKEN=bgsp_") && issued.docker.ends_with(" img:latest"));
+    // The token alone names the probe; AGG_URL only because this aggregator
+    // is not the default one.
+    assert!(!issued.docker.contains("PROBE_ID") && !issued.docker.contains("REGION"));
+    assert!(issued.docker.contains(&format!(" -e AGG_URL={ORIGIN} ")));
+    assert_eq!(issued.env, format!("AGG_URL={ORIGIN}\nPROBE_TOKEN={}\n", issued.token));
+    assert_eq!(
+        issued.install,
+        format!("curl -fsSL {ORIGIN}/install-probe.sh | sudo PROBE_TOKEN={} bash", issued.token)
+    );
+    assert!(issued.issued_at >= now);
     assert_eq!(monitor.standing("bob-tokyo"), Standing::Probation);
     // Duplicate, bad input, quota.
     let (code, _) = send(&router, write("POST", "/api/console/probes", "sb", Some(ORIGIN), new.clone())).await;
@@ -131,8 +141,42 @@ async fn operators_manage_their_probes() {
         StatusCode::FORBIDDEN
     );
 
-    // The issued token fetches a plan for exactly that probe.
-    assert_eq!(send(&router, plan(&issued.token)).await.0, StatusCode::OK);
+    // The issued token fetches a plan for exactly that probe, which tells a
+    // probe holding only the token who it is.
+    let (code, body) = send(&router, plan(&issued.token)).await;
+    assert_eq!(code, StatusCode::OK);
+    let p: Plan = serde_json::from_slice(&body).unwrap();
+    assert_eq!((p.probe.as_deref(), p.region.as_deref()), (Some("bob-tokyo"), Some("jp")));
+    let (_, body) = send(&router, plan_for(&issued.token, "bob-osaka")).await;
+    let p: Plan = serde_json::from_slice(&body).unwrap();
+    assert_eq!(p.probe.as_deref(), Some("bob-tokyo"), "a console token's own probe wins over ?probe=");
+
+    // Unnamed probes take the first free <region>-<n>.
+    for want in ["alice-de-1", "alice-de-2"] {
+        let (code, body) = send(
+            &router,
+            write(
+                "POST",
+                "/api/console/probes",
+                "sa",
+                Some(ORIGIN),
+                serde_json::json!({ "suffix": " ", "region": "DE" }),
+            ),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CREATED, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(serde_json::from_slice::<IssuedToken>(&body).unwrap().probe, want);
+    }
+    let (_, body) =
+        send(&router, write("POST", "/api/console/probes", "sa", Some(ORIGIN), serde_json::json!({ "region": "de" })))
+            .await;
+    assert_eq!(serde_json::from_slice::<IssuedToken>(&body).unwrap().probe, "alice-de-3", "suffix may be absent");
+
+    // The installer defaults to this aggregator.
+    let (code, body) = send(&router, Request::get("/install-probe.sh").body(Body::empty()).unwrap()).await;
+    let script = String::from_utf8(body).unwrap();
+    assert_eq!(code, StatusCode::OK);
+    assert!(script.starts_with("#!/usr/bin/env bash") && script.contains(&format!("\nDEFAULT_AGG_URL={ORIGIN}\n")));
     let (code, body) = send(&router, get("/api/console/probes", "sb")).await;
     assert_eq!(code, StatusCode::OK);
     let list: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
@@ -147,7 +191,7 @@ async fn operators_manage_their_probes() {
         StatusCode::OK,
         "admins may"
     );
-    let carol = store.insert_operator(3, "carol", "Carol", "carol", now).await.unwrap();
+    let carol = store.insert_operator(3, "carol", "Carol", "carol", false, now).await.unwrap();
     store.create_session(&hash_token("sc"), carol.id, now, now + 3600).await.unwrap();
     assert_eq!(
         send(&router, write("POST", "/api/console/probes/bob-tokyo/rotate", "sc", Some(ORIGIN), serde_json::json!({})))
@@ -199,6 +243,7 @@ async fn operators_manage_their_probes() {
     assert_eq!(code, StatusCode::OK);
     let p: Plan = serde_json::from_slice(&body).unwrap();
     assert!(p.signatures.iter().any(|s| s.name == "cf_502"), "new signatures reach probes in the next plan");
+    assert_eq!((p.probe.as_deref(), p.region), (Some("x"), None), "legacy tokens: the asked id, no region yet");
     let update = serde_json::json!({ "standing": "active" });
     assert_eq!(
         send(&router, write("POST", "/api/console/admin/probes/bob-osaka", "sa", Some(ORIGIN), update)).await.0,
@@ -229,6 +274,9 @@ async fn operators_manage_their_probes() {
     let dave = User { id: 999, username: "dave".into(), nickname: "Dave".into() };
     let dave = console::sign_in(&app, &dave, now).await.unwrap();
     assert_eq!(owner_of("bob-osaka").await, (Some(dave.id), None), "claimed at first sign-in");
+    assert!(dave.share_oauth, "new operators hand their OAuth token to their probes by default");
+    let again = console::sign_in(&app, &User { id: 2, username: "bob".into(), nickname: "Bob".into() }, now).await;
+    assert!(!again.unwrap().share_oauth, "signing in again keeps an operator's choice");
     assert_eq!(send(&router, owner("")).await.0, StatusCode::NO_CONTENT);
     assert_eq!(owner_of("bob-osaka").await, (None, None), "empty releases");
     assert_eq!(send(&router, owner("999")).await.0, StatusCode::NO_CONTENT);
@@ -254,7 +302,8 @@ async fn operators_manage_their_probes() {
     assert!(created.contains("每位运营者最多 2 个探针"), "{created}");
     assert!(bot::respond(&app, "555", "/remove kobe").await.contains("已停用探针 <code>bob-kobe</code>"));
     let created = bot::respond(&app, "555", "/new nara jp").await;
-    assert!(created.contains("PROBE_ID=bob-nara") && created.contains("PROBE_TOKEN=bgsp_"), "{created}");
+    assert!(created.contains("<code>bob-nara</code>") && created.contains("PROBE_TOKEN=bgsp_"), "{created}");
+    assert!(!created.contains("PROBE_ID"), "{created}");
     assert_eq!(store.probe_chat("bob-nara").await.unwrap().as_deref(), Some("555"));
     bot::respond(&app, "555", "/mute").await;
     assert_eq!(store.probe_chat("bob-nara").await.unwrap(), None, "muted operators get no DMs");

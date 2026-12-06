@@ -115,7 +115,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/reactions", get(events::reactions).post(events::react))
         .route("/api/events", get(events::events))
         .merge(crate::console::router().layer(DefaultBodyLimit::max(64 << 10)))
-        .route("/api/{*rest}", axum::routing::any(|| async { StatusCode::NOT_FOUND }));
+        .route("/api/{*rest}", axum::routing::any(|| async { StatusCode::NOT_FOUND }))
+        .route("/install-probe.sh", get(spa::installer));
     api.fallback(spa::serve)
         .with_state(app)
         .layer(axum::middleware::from_fn(log_requests))

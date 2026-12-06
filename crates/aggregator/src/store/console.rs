@@ -112,23 +112,27 @@ impl Store {
         .await?)
     }
 
+    /// Registers an operator. `share_oauth` is the initial "hand my OAuth
+    /// token to my probes" setting.
     pub async fn insert_operator(
         &self,
         bgm_user_id: i64,
         username: &str,
         nickname: &str,
         slug: &str,
+        share_oauth: bool,
         now: i64,
     ) -> Result<OperatorRow> {
         Ok(sqlx::query_as!(
             OperatorRow,
-            "INSERT INTO operators (bgm_user_id, username, nickname, slug, created_at, last_login_at)
-             VALUES ($1, $2, $3, $4, $5, $5)
+            "INSERT INTO operators (bgm_user_id, username, nickname, slug, share_oauth, created_at, last_login_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $6)
              RETURNING id, bgm_user_id, username, nickname, slug, status, telegram_chat_id, muted, share_oauth",
             bgm_user_id,
             username,
             nickname,
             slug,
+            share_oauth,
             now
         )
         .fetch_one(&self.pool)

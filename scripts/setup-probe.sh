@@ -2,21 +2,25 @@
 # setup-probe.sh — install the Bangumi Status probe on THIS machine as a
 # hardened systemd service. For probe operators; see CONTRIBUTING-PROBE.md.
 #
-# Run as root on the host that will be the probe.
+# Run as root on the host that will be the probe. The console prints the
+# command; all it needs is the probe's token:
 #
-# Required env (the console at https://bgm-status.ry.mk/console prints them):
-#   PROBE_ID         e.g. alice-tokyo
-#   REGION           ISO 3166-1 alpha-2 country code, e.g. jp / us / de
-#   PROBE_TOKEN      the token issued for this probe (INGEST_SECRET also works
-#                    for legacy shared tokens)
+#   curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo PROBE_TOKEN=bgsp_... bash
+#
+# Required env:
+#   PROBE_TOKEN      the token the console issued for this probe. It names the
+#                    probe and its region, so nothing else is required.
+#                    (Legacy shared tokens go in INGEST_SECRET or PROBE_TOKEN
+#                    and also need PROBE_ID and REGION.)
 #
 # Optional env:
-#   AGG_URL          aggregator base URL (default https://bgm-status.ry.mk)
 #   BGM_COOKIE       Cookie header of a signed-in bangumi.tv session
-#   BGM_API_TOKEN    personal access token (https://next.bgm.tv/demo/access-token);
-#                    not needed if you let the console hand your OAuth token to
-#                    your probes
 #   BGM_USER_AGENT   the User-Agent of the browser the cookie came from
+#   BGM_API_TOKEN    personal access token (https://next.bgm.tv/demo/access-token);
+#                    not needed when the console hands your OAuth token to
+#                    your probes (the default for new operators)
+#   PROBE_ID, REGION override what the token says (REGION: ISO 3166-1 alpha-2)
+#   AGG_URL          aggregator base URL (default below)
 #   AUTO_UPDATE      false to never install signed updates (default: on)
 #   INTERVAL         override the aggregator's check interval, e.g. 60s
 #   PROBE_BIN        a probe binary to install instead of downloading the
@@ -29,6 +33,9 @@
 # unit are kept as *.prev.
 set -euo pipefail
 
+# The aggregator serving this script rewrites this line to itself.
+DEFAULT_AGG_URL=https://bgm-status.ry.mk
+
 if [[ $EUID -ne 0 ]]; then
   echo "must run as root (writes /opt/bangumi-status, /etc/bangumi-status and /etc/systemd/system)"
   exit 1
@@ -39,6 +46,7 @@ UNIT=/etc/systemd/system/bangumi-probe.service
 KEPT=(PROBE_ID REGION AGG_URL PROBE_TOKEN INGEST_SECRET BGM_USER_AGENT BGM_COOKIE BGM_COOKIE_JSON BGM_API_TOKEN AUTO_UPDATE)
 
 UPGRADE=""
+FROM_FILE=" "
 if [[ -f "$ENV_FILE" ]]; then
   UPGRADE=1
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -50,15 +58,55 @@ if [[ -f "$ENV_FILE" ]]; then
     # systemd strips one pair of surrounding quotes.
     if [[ "$val" =~ ^\"(.*)\"$ || "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
     printf -v "$key" '%s' "$val"
+    FROM_FILE+="$key "
   done < "$ENV_FILE"
 fi
 
-: "${PROBE_ID:?PROBE_ID is required}"
-: "${REGION:?REGION is required}"
 TOKEN="${PROBE_TOKEN:-${INGEST_SECRET:-}}"
-[[ -n "$TOKEN" ]] || { echo "PROBE_TOKEN is required"; exit 1; }
-AGG_URL="${AGG_URL:-https://bgm-status.ry.mk}"
+[[ -n "$TOKEN" ]] || { echo "PROBE_TOKEN is required: issue one at $DEFAULT_AGG_URL/console"; exit 1; }
+# Only console-issued tokens (bgsp_...) name their probe.
+if [[ "$TOKEN" != bgsp_* ]]; then
+  : "${PROBE_ID:?PROBE_ID is required with a legacy token}"
+  : "${REGION:?REGION is required with a legacy token}"
+fi
+AGG_URL="${AGG_URL:-$DEFAULT_AGG_URL}"
+AGG_URL="${AGG_URL%/}"
 REPO="https://github.com/maho0x/bangumi-status/releases/latest/download"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Check the token before touching anything.
+PLAN_URL="$AGG_URL/api/v2/probe/plan"
+[[ -n "${PROBE_ID:-}" ]] && PLAN_URL="$PLAN_URL?probe=$PROBE_ID"
+# The header goes through a file so the token stays out of the process list.
+printf 'Authorization: Bearer %s\n' "$TOKEN" > "$TMP/auth"
+CODE="$(curl -sS -o "$TMP/plan.json" -w '%{http_code}' -H @"$TMP/auth" "$PLAN_URL" 2>/dev/null || true)"
+case "$CODE" in
+  200)
+    NAMED="$(sed -n 's/.*"probe":"\([^"]*\)".*/\1/p' "$TMP/plan.json")"
+    NAMED_REGION="$(sed -n 's/.*"region":"\([^"]*\)".*/\1/p' "$TMP/plan.json")"
+    if [[ -n "$NAMED" && -n "${PROBE_ID:-}" && "$PROBE_ID" != "$NAMED" ]]; then
+      if [[ "$FROM_FILE" != *" PROBE_ID "* ]]; then
+        echo "PROBE_ID is $PROBE_ID but this token was issued for $NAMED; drop PROBE_ID or use that probe's token"
+        exit 1
+      fi
+      # A new token for another probe replaces the old identity.
+      echo ">> this token is for $NAMED; dropping PROBE_ID=$PROBE_ID from the old settings"
+      PROBE_ID=""
+      [[ "$FROM_FILE" == *" REGION "* ]] && REGION=""
+    fi
+    echo ">> token accepted: probe ${PROBE_ID:-${NAMED:-?}}, region ${REGION:-${NAMED_REGION:-?}}"
+    ;;
+  401 | 403)
+    echo "the aggregator rejected this token ($AGG_URL, HTTP $CODE)."
+    echo "check that it was copied whole, or issue a new one at $AGG_URL/console"
+    exit 1
+    ;;
+  *)
+    echo "note: could not check the token against $AGG_URL (HTTP ${CODE:-none}); installing anyway" >&2
+    ;;
+esac
 
 # Flags of the existing service (e.g. -main-auth-only) survive an upgrade.
 ARGS=""
@@ -67,9 +115,6 @@ if [[ -n "${INTERVAL:-}" ]]; then
 elif [[ -n "$UPGRADE" && -f "$UNIT" ]]; then
   ARGS="$(sed -n 's|^ExecStart=/opt/bangumi-status/probe\( .*\)$|\1|p' "$UNIT" | head -n 1)"
 fi
-
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
 
 if [[ -z "${PROBE_BIN:-}" ]]; then
   case "$(uname -m)" in
@@ -103,8 +148,9 @@ install -m 0755 "$PROBE_BIN" /opt/bangumi-status/probe
 
 umask 077
 {
-  printf 'PROBE_ID=%s\n' "$PROBE_ID"
-  printf 'REGION=%s\n' "$REGION"
+  # PROBE_ID and REGION only when given: a console token names both.
+  [[ -n "${PROBE_ID:-}" ]] && printf 'PROBE_ID=%s\n' "$PROBE_ID"
+  [[ -n "${REGION:-}" ]] && printf 'REGION=%s\n' "$REGION"
   printf 'AGG_URL=%s\n' "$AGG_URL"
   printf 'PROBE_TOKEN=%s\n' "$TOKEN"
   [[ -n "${BGM_USER_AGENT:-}" ]] && printf 'BGM_USER_AGENT=%s\n' "$BGM_USER_AGENT"
@@ -177,5 +223,6 @@ if [[ -n "$UPGRADE" ]]; then
   echo ">>       mv /etc/bangumi-status/bangumi-probe.service.prev $UNIT; systemctl daemon-reload; systemctl restart bangumi-probe"
 else
   echo ">> probe installed. Logs: journalctl -u bangumi-probe -f"
-  echo ">> it shows up in the console within a minute; it starts on probation."
+  echo ">> it goes live in $AGG_URL/console within a minute and starts on probation."
+  echo ">> to check signed-in pages too, run this again with BGM_COOKIE='...' BGM_USER_AGENT='...'"
 fi

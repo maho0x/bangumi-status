@@ -131,7 +131,11 @@ pub async fn sign_in(app: &App, user: &super::oauth::User, now: i64) -> anyhow::
         }
         None => {
             let slug = probes::assign_slug(app, &user.username, user.id).await?;
-            let op = app.store.insert_operator(user.id, &user.username, &user.nickname, &slug, now).await?;
+            // New operators hand their OAuth token to their own probes by
+            // default, so none of them needs a BGM_API_TOKEN. It only works
+            // when tokens can be sealed; the console can turn it off.
+            let share = app.console.sealer.is_some();
+            let op = app.store.insert_operator(user.id, &user.username, &user.nickname, &slug, share, now).await?;
             tracing::info!(operator = slug, bgm_user = user.id, "operator registered");
             op
         }

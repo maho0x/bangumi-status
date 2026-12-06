@@ -218,7 +218,7 @@ has_token: boolean, };
 
 export type NewProbe = { 
 /**
- * Becomes `<slug>-<suffix>`.
+ * Becomes `<slug>-<suffix>`. Empty picks the first free `<region>-<n>`.
  */
 suffix: string, 
 /**
@@ -228,9 +228,17 @@ region: string, };
 
 export type IssuedToken = { probe: string, region: string, token: string, 
 /**
+ * The one-line installer (systemd, Linux amd64/arm64), run as root.
+ */
+install: string, 
+/**
  * `KEY=value` lines for the probe's environment file.
  */
-env: string, docker: string, };
+env: string, docker: string, 
+/**
+ * Server time of issue: the probe is live once `last_seen` reaches it.
+ */
+issued_at: number, };
 
 export type Settings = { muted?: boolean, share_oauth?: boolean, };
 

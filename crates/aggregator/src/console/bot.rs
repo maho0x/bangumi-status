@@ -104,7 +104,7 @@ fn help(app: &App) -> String {
          在 {}/console 用 Bangumi 账号登录，点「绑定 Telegram」，再把 <code>/start 绑定码</code> 发给我。\n\n\
          绑定后可用：\n\
          /probes — 我的探针\n\
-         /new 名称 地区 — 新建探针，例如 <code>/new tokyo jp</code>\n\
+         /new 地区 — 新建探针，例如 <code>/new jp</code>（名称自动取 jp-1；也可以 <code>/new tokyo jp</code>）\n\
          /rotate 名称 — 重新签发令牌（旧令牌立即失效）\n\
          /remove 名称 — 停用探针\n\
          /mute、/unmute — 暂停、恢复通知\n\
@@ -164,8 +164,9 @@ async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&st
     let usage = |u: &str| Err(probes::Error::Invalid(format!("用法：{u}")));
     Ok(match (cmd, args) {
         ("probes", _) => list(app, op).await?,
+        ("new", [region]) => issued("已创建探针", &probes::create(app, op, "", region).await?),
         ("new", [suffix, region]) => issued("已创建探针", &probes::create(app, op, suffix, region).await?),
-        ("new", _) => return usage("/new 名称 地区，例如 /new tokyo jp"),
+        ("new", _) => return usage("/new 地区 或 /new 名称 地区，例如 /new jp、/new tokyo jp"),
         ("rotate", [name]) => issued("已重新签发令牌，旧令牌已失效。探针", &probes::rotate(app, op, name).await?),
         ("rotate", _) => return usage("/rotate 名称"),
         ("remove", [name]) => {
@@ -191,9 +192,13 @@ async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&st
 
 fn issued(what: &str, t: &bgs_proto::console::IssuedToken) -> String {
     format!(
-        "{what} <code>{}</code>。令牌只显示这一次，请妥善保存（也可以删掉这条消息）。\n\n环境变量：\n<pre>{}</pre>\nDocker：\n<pre>{}</pre>\n新探针先进入试用期：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。",
+        "{what} <code>{}</code>。令牌只显示这一次，请妥善保存（也可以删掉这条消息）。\n\n\
+         在服务器上运行（Linux，已是 root 可去掉 sudo）：\n<pre>{}</pre>\n\
+         或者用 Docker：\n<pre>{}</pre>\n\
+         想检测登录状态，在命令前加上 <code>BGM_COOKIE='…' BGM_USER_AGENT='…'</code> 再运行一次，详见控制台。\n\
+         新探针先进入试用期：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。",
         html_escape(&t.probe),
-        html_escape(t.env.trim_end()),
+        html_escape(&t.install),
         html_escape(&t.docker)
     )
 }
@@ -239,6 +244,7 @@ mod tests {
     #[test]
     fn commands_parse() {
         assert_eq!(parse("/new tokyo jp"), Some(("new".into(), vec!["tokyo", "jp"])));
+        assert_eq!(parse("/new jp"), Some(("new".into(), vec!["jp"])));
         assert_eq!(parse("/Probes@bgm_status_bot"), Some(("probes".into(), vec![])));
         assert_eq!(parse("hello"), None);
         assert_eq!(parse("   "), None);

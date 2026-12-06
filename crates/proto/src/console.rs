@@ -83,7 +83,8 @@ pub struct ConsoleProbe {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct NewProbe {
-    /// Becomes `<slug>-<suffix>`.
+    /// Becomes `<slug>-<suffix>`. Empty picks the first free `<region>-<n>`.
+    #[serde(default)]
     pub suffix: String,
     /// ISO 3166-1 alpha-2.
     pub region: String,
@@ -96,9 +97,13 @@ pub struct IssuedToken {
     pub probe: String,
     pub region: String,
     pub token: String,
+    /// The one-line installer (systemd, Linux amd64/arm64), run as root.
+    pub install: String,
     /// `KEY=value` lines for the probe's environment file.
     pub env: String,
     pub docker: String,
+    /// Server time of issue: the probe is live once `last_seen` reaches it.
+    pub issued_at: i64,
 }
 
 /// `POST /api/console/settings`; absent fields stay as they are.
