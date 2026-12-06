@@ -70,7 +70,9 @@ if [[ "$TOKEN" != bgsp_* ]]; then
   : "${REGION:?REGION is required with a legacy token}"
 fi
 AGG_URL="${AGG_URL:-$DEFAULT_AGG_URL}"
+# A base URL; old installs carry the v1 ingest endpoint, as the probe accepts.
 AGG_URL="${AGG_URL%/}"
+AGG_URL="${AGG_URL%/api/ingest}"
 REPO="https://github.com/maho0x/bangumi-status/releases/latest/download"
 
 TMP="$(mktemp -d)"
@@ -132,6 +134,7 @@ if [[ -z "${PROBE_BIN:-}" ]]; then
   else
     echo "note: could not read the release manifest (python3 missing?); checksum not verified" >&2
   fi
+  chmod 0755 "$TMP/probe"
   PROBE_BIN="$TMP/probe"
 fi
 [[ -f "$PROBE_BIN" ]] || { echo "probe binary not found at $PROBE_BIN"; exit 1; }
