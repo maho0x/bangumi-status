@@ -204,6 +204,22 @@ async fn operators_manage_their_probes() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(monitor.standing("bob-osaka"), Standing::Active);
+    // Owners are named by Bangumi user id only; slugs are probe-name prefixes.
+    let owner = |who: &str| {
+        let body = serde_json::json!({ "operator": who });
+        write("POST", "/api/console/admin/probes/bob-osaka", "sa", Some(ORIGIN), body)
+    };
+    let owner_of = async |name: &str| store.probe_row(name).await.unwrap().unwrap().operator_id;
+    assert_eq!(send(&router, owner("1")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(owner_of("bob-osaka").await, Some(alice.id));
+    for bad in ["bob", "999", "-2"] {
+        assert_eq!(send(&router, owner(bad)).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(owner_of("bob-osaka").await, Some(alice.id), "a refused owner changes nothing");
+    assert_eq!(send(&router, owner("")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(owner_of("bob-osaka").await, None, "empty releases");
+    assert_eq!(send(&router, owner(" 2 ")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(owner_of("bob-osaka").await, Some(bob.id));
 
     // Telegram linking: no bot running → unavailable; then a one-time code.
     let link = || write("POST", "/api/console/telegram/link", "sb", Some(ORIGIN), serde_json::json!({}));

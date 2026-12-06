@@ -248,7 +248,8 @@ builtin: boolean, };
 
 export type ProbeUpdate = { standing?: string, 
 /**
- * Hand a probe to an operator (by slug); empty releases it.
+ * Hand a probe to an operator, named by their Bangumi user id; empty
+ * releases it.
  */
 operator?: string, };
 

@@ -140,7 +140,8 @@ pub struct ProbeUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub standing: Option<String>,
-    /// Hand a probe to an operator (by slug); empty releases it.
+    /// Hand a probe to an operator, named by their Bangumi user id; empty
+    /// releases it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub operator: Option<String>,

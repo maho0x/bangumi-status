@@ -84,17 +84,6 @@ impl Store {
         .await?)
     }
 
-    pub async fn operator_by_slug(&self, slug: &str) -> Result<Option<OperatorRow>> {
-        Ok(sqlx::query_as!(
-            OperatorRow,
-            "SELECT id, bgm_user_id, username, nickname, slug, status, telegram_chat_id, muted, share_oauth
-             FROM operators WHERE slug = $1",
-            slug
-        )
-        .fetch_optional(&self.pool)
-        .await?)
-    }
-
     pub async fn operator_by_chat(&self, chat: &str) -> Result<Option<OperatorRow>> {
         Ok(sqlx::query_as!(
             OperatorRow,

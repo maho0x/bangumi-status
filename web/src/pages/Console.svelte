@@ -135,9 +135,11 @@
   }
   const updateProbe = (name: string, body: { standing?: string; operator?: string }) =>
     act(() => api("POST", `/api/console/admin/probes/${encodeURIComponent(name)}`, body));
-  const assign = (name: string, current?: string) => {
-    const slug = prompt(`把 ${name} 交给哪个运营者？填 slug，留空表示收回。`, current ?? "");
-    if (slug !== null) updateProbe(name, { operator: slug.trim() });
+  // Owners are named by Bangumi user id; slugs are only probe-name prefixes.
+  const ownerOf = (slug?: string) => (slug ? operators.find((o) => o.slug === slug) : undefined);
+  const assign = (name: string, current?: OperatorEntry) => {
+    const id = prompt(`把 ${name} 交给哪个运营者？填对方的 Bangumi 数字 ID（对方需要先登录过控制台），留空表示收回。`, current ? String(current.bgm_user_id) : "");
+    if (id !== null) updateProbe(name, { operator: id.trim() });
   };
   const setOperator = (o: OperatorEntry, status: string) => {
     if (status === "disabled" && !confirm(`停用运营者 ${o.slug}？会结束其会话并停用其全部探针。`)) return;
@@ -345,12 +347,17 @@
             <thead><tr><th>探针</th><th>运营者</th><th>状态</th><th>身份</th><th>一致率</th></tr></thead>
             <tbody>
               {#each allProbes as p (p.name)}
+                {@const owner = ownerOf(p.operator)}
                 <tr class:off={p.standing === "disabled"}>
                   <td>
                     <code>{p.name}</code> <span class="region num">{p.region.toUpperCase()}</span>
                     {#each p.issues as i}<div class="issue">{REASON[i.reason] ?? i.reason} · {i.component}</div>{/each}
                   </td>
-                  <td><button class="link-btn" type="button" onclick={() => assign(p.name, p.operator)}>{p.operator ?? "（未认领）"}</button></td>
+                  <td>
+                    <button class="link-btn" type="button" onclick={() => assign(p.name, owner)}>
+                      {owner ? `${owner.nickname || owner.slug} · ${owner.bgm_user_id}` : (p.operator ?? "（未认领）")}
+                    </button>
+                  </td>
                   <td class="num">{seen(p)}{p.protocol === 1 ? " · v1" : p.version ? ` · ${p.version}` : ""}</td>
                   <td>
                     <select value={p.standing} disabled={busy} onchange={(e) => updateProbe(p.name, { standing: e.currentTarget.value })}>
