@@ -12,6 +12,8 @@ EnvironmentFile=/etc/bangumi-status/aggregator.env
 ExecStart=/opt/bangumi-status/aggregator -addr 127.0.0.1:18361
 Restart=on-failure
 RestartSec=5s
+# The aggregator exits within ~5 s of SIGTERM; never sit out the 90 s default.
+TimeoutStopSec=15s
 LimitNOFILE=65536
 StandardOutput=journal
 StandardError=journal

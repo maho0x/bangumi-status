@@ -20,6 +20,8 @@ use bgs_aggregator::{config, console, notify, now, wiki};
 const RETENTION_S: i64 = 35 * 86_400;
 /// How long delivered notifications stay in the outbox.
 const OUTBOX_RETENTION_S: i64 = 90 * 86_400;
+/// How long in-flight requests get to finish after SIGTERM.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// Ingest-triggered refreshes closer together than this are coalesced.
 const REFRESH_DEBOUNCE: Duration = Duration::from_secs(2);
 
@@ -70,7 +72,14 @@ async fn run(args: Args) -> Result<()> {
     let notifier = bgs_aggregator::notify::start(&cfg, store.clone(), monitor.clone(), status.clone())?;
     let app = App::new(cfg.clone(), store.clone(), monitor.clone(), status.clone(), notifier, last_online);
 
-    let shutdown = shutdown_signal();
+    // Raised once on SIGTERM/Ctrl-C. The server stops accepting at once but
+    // only waits SHUTDOWN_GRACE for open connections: SSE streams never end
+    // on their own, and every second spent waiting is downtime.
+    let (stop_tx, stop) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = stop_tx.send(true);
+    });
     tokio::spawn(engine_loop(app.clone()));
     tokio::spawn(refresh_loop(app.clone()));
     tokio::spawn(housekeeping(app.clone()));
@@ -119,9 +128,19 @@ async fn run(args: Args) -> Result<()> {
     let addr = listen_addr(&cfg.addr)?;
     let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("listen on {addr}"))?;
     tracing::info!(%addr, "listening");
-    axum::serve(listener, http::router(app).into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    let stopped = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
+        let _ = rx.wait_for(|s| *s).await;
+    };
+    let server = axum::serve(listener, http::router(app).into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(stopped(stop.clone()));
+    let deadline = async {
+        stopped(stop).await;
+        tokio::time::sleep(SHUTDOWN_GRACE).await;
+    };
+    tokio::select! {
+        r = std::future::IntoFuture::into_future(server) => r?,
+        () = deadline => tracing::info!("closing connections still open after the grace period"),
+    }
     tracing::info!("shut down");
     Ok(())
 }
