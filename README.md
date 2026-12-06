@@ -147,15 +147,15 @@ journalctl -u bangumi-aggregator --since '10 minutes ago'
 
 ### 部署探针 / Deploy Probe
 
-第三方运营者请看 [CONTRIBUTING-PROBE.md](CONTRIBUTING-PROBE.md)：在 `/console` 登录、签发令牌，再用 Docker 或 `scripts/setup-probe.sh` 安装。
+第三方运营者请看 [CONTRIBUTING-PROBE.md](CONTRIBUTING-PROBE.md)：在 `/console` 登录、选地区新建探针，再在服务器上运行控制台给出的一条命令（`curl -fsSL <聚合器>/install-probe.sh | sudo PROBE_TOKEN=… bash`，或 `docker run … -e PROBE_TOKEN=…`）。`/install-probe.sh` 就是 `scripts/setup-probe.sh`，默认地址替换成了该聚合器的 `PUBLIC_URL`。
 
 维护者自己的探针用 `deploy/deploy-probe.sh`。它从 `info` 文件读取凭据，把二进制、`probe.env` 和 `deploy/probe.service` 装到目标主机。探针环境变量：
 
 ```env
-PROBE_ID=wataame-tokyo-1
-REGION=jp
-AGG_URL=https://your-domain.example
-PROBE_TOKEN=<控制台签发的令牌>   # 或旧版 INGEST_SECRET
+PROBE_TOKEN=<控制台签发的令牌>   # 只有它是必填的：探针 ID 和地区由聚合器告知
+# PROBE_ID=wataame-tokyo-1       # 使用旧版 INGEST_SECRET 时必填；与令牌所属探针不一致会被拒绝
+# REGION=jp                      # 使用旧版令牌时必填；填了就覆盖控制台里的地区
+# AGG_URL=https://bgm-status.ry.mk   # 默认值
 
 # 登录态检测（都不填就是 guest-only）
 BGM_COOKIE=<cookie>              # 或 BGM_COOKIE_JSON
