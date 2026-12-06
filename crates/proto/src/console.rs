@@ -77,6 +77,12 @@ pub struct ConsoleProbe {
     pub issues: Vec<ProbeIssue>,
     /// The probe holds a console-issued token.
     pub has_token: bool,
+    /// The probe is running the main sites' signed-in checks (it has a
+    /// cookie): it voted on one of them within the last few minutes. Without
+    /// one it checks public pages only, and those signed-in components, the
+    /// ones that alert, never hear from it.
+    #[serde(default)]
+    pub signed_in: bool,
 }
 
 /// `POST /api/console/probes`.

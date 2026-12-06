@@ -113,15 +113,61 @@
 
   const live = $derived(probes.filter((p) => p.standing !== "disabled").length);
 
-  // Whether the probe behind the token on screen has reported with it yet.
-  const issuedOnline = $derived.by(() => {
-    if (!issued) return false;
-    const p = probes.find((x) => x.name === issued!.probe);
-    return !!p && p.last_seen >= issued.issued_at;
+  // Login credentials for the commands below. They only ever live in this
+  // page: the commands are put together here and nothing is sent anywhere.
+  let cookie = $state("");
+  let userAgent = $state(typeof navigator === "undefined" ? "" : navigator.userAgent);
+  let guestOnly = $state(false);
+  /** The existing probe whose "add credentials" card is open. */
+  let credsFor = $state<string | null>(null);
+
+  /** A cookie as copied from DevTools: drops a "Cookie:" prefix and line breaks. */
+  const cleanCookie = (s: string) => s.replace(/^\s*cookie:\s*/i, "").replace(/\s*[\r\n]+\s*/g, " ").trim();
+  const cookieValue = $derived(cleanCookie(cookie));
+  const uaValue = $derived(userAgent.trim());
+  const hasCreds = $derived(cookieValue !== "" && uaValue !== "");
+  const cookieLooksWrong = $derived(cookieValue !== "" && !/(^|;\s*)chii_auth=/.test(cookieValue));
+  /** Single-quotes `s` for a POSIX shell. */
+  const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const credsEnv = $derived(`BGM_COOKIE=${shq(cookieValue)} BGM_USER_AGENT=${shq(uaValue)}`);
+  const credsDocker = $derived(`-e ${shq(`BGM_COOKIE=${cookieValue}`)} -e ${shq(`BGM_USER_AGENT=${uaValue}`)}`);
+  const commands = $derived.by(() => {
+    if (!issued) return null;
+    if (!hasCreds) return { install: issued.install, docker: issued.docker, env: issued.env };
+    return {
+      install: issued.install.replace(/ bash$/, ` ${credsEnv} bash`),
+      docker: issued.docker.replace(/ (\S+)$/, ` ${credsDocker} $1`),
+      env: `${issued.env}BGM_COOKIE=${cookieValue}\nBGM_USER_AGENT=${uaValue}\n`,
+    };
   });
-  // While the token is on screen, watch for the first report (up to 10 min).
+  const rerun = $derived(`curl -fsSL ${me?.agg_url ?? ""}/install-probe.sh | sudo ${credsEnv} bash`);
+
+  function closeIssued() {
+    issued = null;
+    cookie = "";
+    guestOnly = false;
+  }
+  function openCreds(name: string) {
+    credsFor = name;
+    cookie = "";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function closeCreds() {
+    credsFor = null;
+    cookie = "";
+  }
+
+  const issuedProbe = $derived(issued ? probes.find((x) => x.name === issued!.probe) : undefined);
+  // Whether the probe behind the token on screen has reported with it yet.
+  const issuedOnline = $derived(!!issued && !!issuedProbe && issuedProbe.last_seen >= issued.issued_at);
+  const credsProbe = $derived(credsFor ? probes.find((x) => x.name === credsFor) : undefined);
+  // Poll while a card waits for a probe: the first report, or the first
+  // signed-in one (up to 10 min).
+  const waiting = $derived(
+    (!!issued && !(issuedOnline && (issuedProbe?.signed_in || guestOnly))) || (!!credsProbe && !credsProbe.signed_in),
+  );
   $effect(() => {
-    if (!issued || issuedOnline) return;
+    if (!waiting) return;
     const until = Date.now() + 10 * 60_000;
     const timer = setInterval(async () => {
       if (Date.now() > until) return clearInterval(timer);
@@ -214,8 +260,8 @@
     <div>
       <h1>探针控制台</h1>
       <p class="hero__intro">
-        选个地区、在服务器上运行一条命令，就能加入一个探针。新探针先试用：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到
-        95% 后自动转正。
+        选个地区、填上你的 Bangumi 登录 Cookie、在服务器上运行一条命令，就能加入一个探针。新探针先试用：数据照常记录但不参与判定，24
+        小时内与其他探针的一致率达到 95% 后自动转正。
       </p>
     </div>
     {#if me}
@@ -242,7 +288,7 @@
     <div class="notice">控制台加载失败，请稍后刷新重试。</div>
   {:else if phase === "signed-out"}
     <div class="card login">
-      <p>探针由社区成员在世界各地运行。登录后，选个地区新建探针，把给出的一条命令复制到你的服务器上运行即可；之后可以在这里查看探针状态，并绑定 Telegram 接收通知。</p>
+      <p>探针由社区成员在世界各地运行，用各自的 Bangumi 账号检测主站的登录状态。登录后，选个地区新建探针，填上登录 Cookie，把拼好的一条命令复制到你的服务器上运行即可；之后可以在这里查看探针状态，并绑定 Telegram 接收通知。</p>
       <a class="btn primary" href="/auth/bangumi/login">用 Bangumi 账号登录</a>
     </div>
   {:else if me}
@@ -250,66 +296,129 @@
       <div class="notice error" role="alert">{error}</div>
     {/if}
 
-    {#if issued}
+    {#snippet credsForm()}
+      <div class="creds">
+        <label>
+          <span>Cookie</span>
+          <textarea bind:value={cookie} rows="2" placeholder="chii_auth=…; chii_sid=…" autocomplete="off" spellcheck="false"></textarea>
+        </label>
+        <p class="muted">
+          在这个浏览器里登录 <a href="https://bangumi.tv/" target="_blank" rel="noopener">bangumi.tv</a>，按 F12 打开开发者工具 → Network（网络）→
+          刷新页面 → 点第一个请求 → 在请求头（Request Headers）里复制 <code>Cookie</code> 的值，粘贴到上面。
+        </p>
+        {#if cookieLooksWrong}
+          <p class="issue">这看起来不像 bangumi.tv 登录后的 Cookie（里面没有 <code>chii_auth</code>）。</p>
+        {/if}
+        <label>
+          <span>User-Agent</span>
+          <input bind:value={userAgent} autocomplete="off" spellcheck="false" />
+        </label>
+        <p class="muted">
+          已自动填入这个浏览器的 UA。Cookie 必须从同一个浏览器复制，否则 Bangumi 可能拒绝这个登录状态。
+        </p>
+        <p class="muted">
+          凭据只在这个页面里拼进命令，不会发送到我们的服务器；在你的服务器上也只用于请求 Bangumi，不会上报。
+          {#if me && me.operator.share_oauth && me.oauth_stored}
+            API 的登录检测用你的 Bangumi 授权，不用另外准备令牌。
+          {:else if me && !me.operator.share_oauth}
+            API 的登录检测：打开下方「把我的 Bangumi 授权交给我的探针」，就不用准备 <code>BGM_API_TOKEN</code>。
+          {/if}
+        </p>
+      </div>
+    {/snippet}
+
+    {#if issued && commands}
       <div class="card reveal" role="status">
         <div class="reveal-head">
           <h2>探针 <code>{issued.probe}</code> <span class="region num">{issued.region.toUpperCase()}</span></h2>
-          <button class="link-btn" type="button" onclick={() => (issued = null)}>我已保存，关闭</button>
+          <button class="link-btn" type="button" onclick={closeIssued}>我已保存，关闭</button>
         </div>
         <p class="warn">命令里带着这个探针的令牌，只显示这一次（服务器只保存哈希）。丢了可以重新签发。</p>
         <ol class="steps">
           <li>
+            <strong>填上登录凭据</strong>
+            <span class="muted">探针用它检测 bgm.tv 和 bangumi.tv 的登录状态，告警看的就是这两项</span>
+            {@render credsForm()}
+            {#if !hasCreds && !guestOnly}
+              <button class="link-btn" type="button" onclick={() => (guestOnly = true)}>暂不填，先只检测公开页面</button>
+            {/if}
+          </li>
+          <li>
             <strong>在服务器上以 root 运行</strong>
             <span class="muted">Linux amd64 / arm64；已是 root 可去掉 sudo</span>
-            <div class="cmd">
-              <pre>{issued.install}</pre>
-              <button class="btn small" type="button" onclick={() => copy(issued!.install)}>复制</button>
-            </div>
-            <details>
-              <summary>改用 Docker</summary>
+            {#if hasCreds || guestOnly}
+              {#if !hasCreds}
+                <p class="issue">没有 Cookie 时探针只检测公开页面，不参与登录态的判定。之后可以在探针列表里点「加登录凭据」补上。</p>
+              {/if}
               <div class="cmd">
-                <pre>{issued.docker}</pre>
-                <button class="btn small" type="button" onclick={() => copy(issued!.docker)}>复制</button>
+                <pre>{commands.install}</pre>
+                <button class="btn small" type="button" onclick={() => copy(commands.install)}>复制</button>
               </div>
-              <p>容器不会自动更新。有新版本时控制台和机器人会提醒你，<code>docker pull</code> 后重建容器即可。</p>
-            </details>
-            <details>
-              <summary>手动配置（compose、自己写环境变量文件）</summary>
-              <div class="cmd">
-                <pre>{issued.env}</pre>
-                <button class="btn small" type="button" onclick={() => copy(issued!.env)}>复制</button>
-              </div>
-            </details>
+              <details>
+                <summary>改用 Docker</summary>
+                <div class="cmd">
+                  <pre>{commands.docker}</pre>
+                  <button class="btn small" type="button" onclick={() => copy(commands.docker)}>复制</button>
+                </div>
+                <p>容器不会自动更新。有新版本时控制台和机器人会提醒你，<code>docker pull</code> 后重建容器即可。</p>
+              </details>
+              <details>
+                <summary>手动配置（compose、自己写环境变量文件）</summary>
+                <div class="cmd">
+                  <pre>{commands.env}</pre>
+                  <button class="btn small" type="button" onclick={() => copy(commands.env)}>复制</button>
+                </div>
+              </details>
+            {:else}
+              <p class="muted">填好 Cookie 后，这里会出现拼好的命令。</p>
+            {/if}
           </li>
           <li>
             <strong>等它上线</strong>
             <p class="live">
-              {#if issuedOnline}
-                <span class="status-dot status-ok"></span> 已上线 · 试用期中。这页可以关掉了。
+              {#if issuedOnline && issuedProbe?.signed_in}
+                <span class="status-dot status-ok"></span> 已上线，正在检测登录状态 · 试用期中。这页可以关掉了。
+              {:else if issuedOnline}
+                <span class="status-dot status-ok"></span> 已上线，但只检测公开页面
+                {#if !guestOnly}（带 Cookie 的上报一般在一分钟内到达；一直这样的话，检查 Cookie 是否完整）{/if}
               {:else}
                 <span class="status-dot"></span> 等待首次上报…（运行命令后一分钟内）
               {/if}
             </p>
           </li>
-          <li>
-            <strong>可选：也检测登录状态</strong>
-            <p>
-              不加凭据时探针只检测公开页面，这样也很有用。想检测登录态，在浏览器里登录 bangumi.tv，复制任一请求的
-              <code>Cookie</code> 请求头和这个浏览器的 User-Agent，加在命令前再运行一次（其他设置会保留）：
-            </p>
-            <pre>curl -fsSL {me.agg_url}/install-probe.sh | sudo BGM_COOKIE='chii_auth=…; chii_sid=…' BGM_USER_AGENT='…' bash</pre>
-            <p>
-              {#if me.operator.share_oauth && me.oauth_stored}
-                API 的登录检测用你的 Bangumi 授权，不用另外准备令牌。
-              {:else if me.operator.share_oauth}
-                API 的登录检测会用你的 Bangumi 授权，但服务器上暂时没有有效授权：退出后重新登录一次即可。
-              {:else}
-                API 的登录检测：打开下方「把我的 Bangumi 授权交给我的探针」，就不用准备 <code>BGM_API_TOKEN</code>。
-              {/if}
-              用 Docker 的话，把它们作为 <code>-e</code> 参数加上后重建容器。<a href={CONTRIBUTING} target="_blank" rel="noopener">详细说明</a>
-            </p>
-          </li>
         </ol>
+      </div>
+    {/if}
+
+    {#if credsFor && !issued}
+      <div class="card reveal" role="status">
+        <div class="reveal-head">
+          <h2>给 <code>{credsFor}</code> 加登录凭据</h2>
+          <button class="link-btn" type="button" onclick={closeCreds}>关闭</button>
+        </div>
+        {@render credsForm()}
+        {#if hasCreds}
+          <p>在这个探针的服务器上以 root 运行，令牌和其他设置会保留：</p>
+          <div class="cmd">
+            <pre>{rerun}</pre>
+            <button class="btn small" type="button" onclick={() => copy(rerun)}>复制</button>
+          </div>
+          <details>
+            <summary>用 Docker 运行的</summary>
+            <p>在原来的 <code>docker run</code> 命令里加上下面这段，删掉旧容器后重新运行：</p>
+            <div class="cmd">
+              <pre>{credsDocker}</pre>
+              <button class="btn small" type="button" onclick={() => copy(credsDocker)}>复制</button>
+            </div>
+          </details>
+          <p class="live">
+            {#if credsProbe?.signed_in}
+              <span class="status-dot status-ok"></span> 已开始检测登录状态。
+            {:else}
+              <span class="status-dot"></span> 等待带 Cookie 的上报…
+            {/if}
+          </p>
+        {/if}
       </div>
     {/if}
 
@@ -321,7 +430,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>探针</th><th>状态</th><th>身份</th><th>版本</th><th>一致率</th><th></th></tr>
+            <tr><th>探针</th><th>状态</th><th>登录态</th><th>身份</th><th>版本</th><th>一致率</th><th></th></tr>
           </thead>
           <tbody>
             {#each probes as p (p.name)}
@@ -337,10 +446,22 @@
                   <span class="status-dot" class:status-ok={p.online} class:status-down={!p.online && p.last_seen > 0}></span>
                   {seen(p)}
                 </td>
+                <td>
+                  {#if !p.online}
+                    <span class="muted">—</span>
+                  {:else if p.signed_in}
+                    <span class="badge active">检测中</span>
+                  {:else}
+                    <span class="badge guest" title="没有 Cookie：只检测公开页面">仅公开页面</span>
+                  {/if}
+                </td>
                 <td><span class="badge {p.standing}">{STANDING[p.standing] ?? p.standing}</span></td>
                 <td class="num">{p.version ?? "—"}{p.protocol === 1 ? " · v1" : ""}</td>
                 <td class="num" title={`${p.agreement_checks} 次可比检测`}>{pct(p.agreement)}</td>
                 <td class="actions">
+                  {#if p.standing !== "disabled" && !(p.online && p.signed_in)}
+                    <button class="link-btn" type="button" onclick={() => openCreds(p.name)}>加登录凭据</button>
+                  {/if}
                   <button class="link-btn" type="button" disabled={busy} onclick={() => rotate(p.name)}>
                     {p.standing === "disabled" ? "重新启用" : "重新签发"}
                   </button>
@@ -463,7 +584,10 @@
                       {/if}
                     </button>
                   </td>
-                  <td class="num">{seen(p)}{p.protocol === 1 ? " · v1" : p.version ? ` · ${p.version}` : ""}</td>
+                  <td class="num">
+                    {seen(p)}{p.protocol === 1 ? " · v1" : p.version ? ` · ${p.version}` : ""}
+                    {#if p.online && !p.signed_in}<span class="badge guest">仅公开页面</span>{/if}
+                  </td>
                   <td>
                     <select value={p.standing} disabled={busy} onchange={(e) => updateProbe(p.name, { standing: e.currentTarget.value })}>
                       <option value="active">参与判定</option>
@@ -622,6 +746,10 @@
   details { margin-top: 6px; font-size: 12.5px; }
   summary { color: var(--text-dim); cursor: pointer; }
   .live { display: flex; align-items: center; gap: 6px; color: var(--text) !important; }
+  .creds { display: grid; gap: 6px; margin: 8px 0; }
+  .creds label { display: grid; gap: 4px; font-size: 12px; color: var(--text-faint); }
+  .creds textarea, .creds input { width: 100%; font-family: var(--font-mono); font-size: 12px; }
+  .badge.guest { border-color: var(--degraded-line); color: var(--text-dim); }
 
   .table-wrap { margin-bottom: 18px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

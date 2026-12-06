@@ -64,6 +64,7 @@ async fn run(args: Args) -> Result<()> {
     if args.main_auth_only && creds.cookie.is_none() {
         anyhow::bail!("--main-auth-only requires BGM_COOKIE or BGM_COOKIE_JSON");
     }
+    let has_cookie = creds.cookie.is_some();
 
     let checker = Arc::new(Checker::new(cfg.user_agent.clone(), creds)?);
     let agg = Aggregator::new(cfg.base_url.clone(), cfg.token.clone(), cfg.id.clone())?;
@@ -102,6 +103,16 @@ async fn run(args: Args) -> Result<()> {
         mode,
         "probe starting"
     );
+    if !has_cookie {
+        tracing::warn!(
+            "no BGM_COOKIE: checking public pages only. The signed-in pages of bgm.tv and bangumi.tv, \
+             the checks that raise alerts, need BGM_COOKIE and BGM_USER_AGENT from your own browser"
+        );
+    } else if std::env::var_os("BGM_USER_AGENT").is_none() {
+        tracing::warn!(
+            "BGM_COOKIE without BGM_USER_AGENT: use the browser's User-Agent, or Bangumi may refuse the session"
+        );
+    }
 
     let mut protocol = Protocol::Unknown;
     let mut plan = Arc::new(Compiled::new(builtin_plan()));

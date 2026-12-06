@@ -190,16 +190,36 @@ async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&st
     })
 }
 
+/// Placeholders the operator replaces with their own credentials. Cookies
+/// never pass through the bot: they go straight into the server's shell.
+const COOKIE_HOLE: &str = "<Cookie>";
+const UA_HOLE: &str = "<浏览器 UA>";
+
 fn issued(what: &str, t: &bgs_proto::console::IssuedToken) -> String {
+    // Signed-in checks come first: the alerting components are the main
+    // sites' signed-in pages, and only a probe with a cookie checks them.
+    let creds = format!("BGM_COOKIE='{COOKIE_HOLE}' BGM_USER_AGENT='{UA_HOLE}'");
+    let install = match t.install.strip_suffix(" bash") {
+        Some(head) => format!("{head} {creds} bash"),
+        None => t.install.clone(),
+    };
+    let docker = match t.docker.rsplit_once(' ') {
+        Some((head, image)) => {
+            format!("{head} -e 'BGM_COOKIE={COOKIE_HOLE}' -e 'BGM_USER_AGENT={UA_HOLE}' {image}")
+        }
+        None => t.docker.clone(),
+    };
     format!(
         "{what} <code>{}</code>。令牌只显示这一次，请妥善保存（也可以删掉这条消息）。\n\n\
-         在服务器上运行（Linux，已是 root 可去掉 sudo）：\n<pre>{}</pre>\n\
+         在服务器上运行（Linux，已是 root 可去掉 sudo），先把 Cookie 和 UA 换成你自己的：\n<pre>{}</pre>\n\
          或者用 Docker：\n<pre>{}</pre>\n\
-         想检测登录状态，在命令前加上 <code>BGM_COOKIE='…' BGM_USER_AGENT='…'</code> 再运行一次，详见控制台。\n\
+         Cookie：在浏览器里登录 bangumi.tv，开发者工具 Network 面板里任一页面请求的 Cookie 请求头；UA 必须来自同一个浏览器。\
+         在控制台签发更省事：它会自动填好 UA，帮你把命令拼好。\n\
+         不填 Cookie 的探针只检测公开页面，不参与登录态（会告警的那几项）的判定。\n\
          新探针先进入试用期：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。",
         html_escape(&t.probe),
-        html_escape(&t.install),
-        html_escape(&t.docker)
+        html_escape(&install),
+        html_escape(&docker)
     )
 }
 
@@ -224,8 +244,13 @@ async fn list(app: &App, op: &OperatorRow) -> Result<String, probes::Error> {
         };
         let version = p.version.map(|v| format!(" · v{v}")).unwrap_or_default();
         let agree = p.agreement.map(|a| format!(" · 一致率 {:.1}%", a * 100.0)).unwrap_or_default();
+        let auth = match (p.online, p.signed_in) {
+            (true, true) => " · 登录态检测中",
+            (true, false) => " · ⚠️ 仅公开页面（没有 Cookie）",
+            _ => "",
+        };
         out += &format!(
-            "\n• <code>{}</code> [{}] {seen}{standing}{}{agree}",
+            "\n• <code>{}</code> [{}] {seen}{standing}{auth}{}{agree}",
             html_escape(&p.name),
             html_escape(&p.region),
             html_escape(&version)

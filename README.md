@@ -147,7 +147,7 @@ journalctl -u bangumi-aggregator --since '10 minutes ago'
 
 ### 部署探针 / Deploy Probe
 
-第三方运营者请看 [CONTRIBUTING-PROBE.md](CONTRIBUTING-PROBE.md)：在 `/console` 登录、选地区新建探针，再在服务器上运行控制台给出的一条命令（`curl -fsSL <聚合器>/install-probe.sh | sudo PROBE_TOKEN=… bash`，或 `docker run … -e PROBE_TOKEN=…`）。`/install-probe.sh` 就是 `scripts/setup-probe.sh`，默认地址替换成了该聚合器的 `PUBLIC_URL`。
+第三方运营者请看 [CONTRIBUTING-PROBE.md](CONTRIBUTING-PROBE.md)：在 `/console` 登录、选地区新建探针、粘贴 bangumi.tv 的登录 Cookie，再在服务器上运行控制台拼好的一条命令（`curl -fsSL <聚合器>/install-probe.sh | sudo PROBE_TOKEN=… BGM_COOKIE=… BGM_USER_AGENT=… bash`，或对应的 `docker run`）。告警依据的是主站登录态，没有 Cookie 的探针只检测公开页面，控制台会标出来。`/install-probe.sh` 就是 `scripts/setup-probe.sh`，默认地址替换成了该聚合器的 `PUBLIC_URL`。
 
 维护者自己的探针用 `deploy/deploy-probe.sh`。它从 `info` 文件读取凭据，把二进制、`probe.env` 和 `deploy/probe.service` 装到目标主机。探针环境变量：
 

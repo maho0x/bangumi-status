@@ -177,6 +177,7 @@ pub async fn retire(app: &App, op: &OperatorRow, name: &str) -> Result<String, E
 
 pub fn to_console(app: &App, p: ProbeRow, now: i64) -> ConsoleProbe {
     let agreement = app.console.agreement(&p.name);
+    let signed_in = app.monitor.signed_in(&p.name, now, ONLINE_WITHIN);
     ConsoleProbe {
         online: p.last_seen > 0 && now - p.last_seen < ONLINE_WITHIN,
         issues: app
@@ -196,6 +197,7 @@ pub fn to_console(app: &App, p: ProbeRow, now: i64) -> ConsoleProbe {
         operator: p.operator,
         pending_owner: p.pending_owner_bgm_id,
         has_token: p.has_token,
+        signed_in,
     }
 }
 

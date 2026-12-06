@@ -2,26 +2,27 @@
 
 欢迎把你的服务器加入 Bangumi Status，作为一个探针节点。多一个地区的视角，多数票判定就更可靠，也能更快发现某个地区的网络异常。
 
-Extra vantage points make the quorum more reliable and surface regional outages faster. It takes a Bangumi account, one token and one command.
+Extra vantage points make the quorum more reliable and surface regional outages faster. What matters most is the main sites' signed-in pages, so a probe needs a Bangumi login cookie, one token and one command.
 
 ---
 
-## 三步上手 / Quick Start
+## 上手 / Quick Start
 
 1. 打开 **https://bgm-status.ry.mk/console**，用 Bangumi 账号登录，选服务器所在的地区，点「新建探针」。名称可以留空，会自动取 `<你的前缀>-jp-1` 这样的名字。
-2. 复制控制台给出的命令，在服务器上以 root 运行（Linux amd64 / arm64）：
+2. **填上登录凭据**：在同一个浏览器里登录 https://bangumi.tv ，把 Cookie 粘贴到控制台（怎么复制见下文）。User-Agent 控制台会自动填好。
+3. 复制控制台拼好的命令，在服务器上以 root 运行（Linux amd64 / arm64）：
 
    ```bash
-   curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo PROBE_TOKEN=bgsp_... bash
+   curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo PROBE_TOKEN=bgsp_... BGM_COOKIE='...' BGM_USER_AGENT='...' bash
    ```
 
    或者用 Docker：
 
    ```bash
-   docker run -d --name bgs-probe --restart unless-stopped -e PROBE_TOKEN=bgsp_... ghcr.io/maho0x/bangumi-status-probe:latest
+   docker run -d --name bgs-probe --restart unless-stopped -e PROBE_TOKEN=bgsp_... -e 'BGM_COOKIE=...' -e 'BGM_USER_AGENT=...' ghcr.io/maho0x/bangumi-status-probe:latest
    ```
 
-3. 控制台里显示「已上线」就完成了。新探针先进入**试用期**：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。
+4. 控制台里显示「已上线，正在检测登录状态」就完成了。新探针先进入**试用期**：数据照常记录但不参与判定，24 小时内与其他探针的一致率达到 95% 后自动转正。
 
 令牌本身就对应这个探针和它的地区，不用再填探针 ID、地区或聚合器地址。令牌只显示一次；丢了或泄露了，在控制台点「重新签发」即可，旧令牌立即失效。
 
@@ -29,22 +30,26 @@ Extra vantage points make the quorum more reliable and surface regional outages 
 
 ---
 
-## 可选：检测登录状态 / Signed-in Checks
+## 登录凭据 / Credentials
 
-不加凭据时，探针只检测公开页面，这样的节点同样有用。想同时检测登录状态，请使用**你自己的** Bangumi 账号：
+告警看的是 bgm.tv 和 bangumi.tv **登录后**的页面能不能用，只有带 Cookie 的探针才检测这两项、参与它们的判定。请使用**你自己的** Bangumi 账号：
 
-- **`BGM_COOKIE`**：在浏览器里登录 https://bangumi.tv ，打开开发者工具的 **Network** 面板，点任意一个页面请求，把 `Cookie:` 请求头的值整行复制下来。浏览器导出的 JSON 也可以，放在 `BGM_COOKIE_JSON`。
-- **`BGM_USER_AGENT`**：**必须和导出 cookie 的那个浏览器一致。**
+- **`BGM_COOKIE`**：在浏览器里登录 https://bangumi.tv ，按 F12 打开开发者工具 → **Network**（网络）→ 刷新页面 → 点第一个请求，在请求头（Request Headers）里把 `Cookie` 的值整行复制下来，其中应当有 `chii_auth`。浏览器导出的 JSON 也可以，放在 `BGM_COOKIE_JSON`。
+- **`BGM_USER_AGENT`**：**必须和复制 Cookie 的那个浏览器一致**，否则 Bangumi 可能拒绝这个登录状态。控制台会自动填入你当前浏览器的 UA。
 
-把它们加在安装命令前再运行一次，其他设置会保留：
+控制台只在你的浏览器里把凭据拼进命令，不会把它们发到服务器；探针也只拿它们请求 Bangumi，不会上报。
+
+已经在运行、但还没有 Cookie 的探针，在控制台的探针列表里点「加登录凭据」，或者直接带上凭据把安装命令再运行一次（令牌和其他设置会保留）：
 
 ```bash
-curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo BGM_COOKIE='chii_auth=...; chii_sid=...' BGM_USER_AGENT='<浏览器 UA>' bash
+curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo BGM_COOKIE='...' BGM_USER_AGENT='...' bash
 ```
 
-用 Docker 的话，以 `-e BGM_COOKIE=... -e BGM_USER_AGENT=...` 加进 `docker run` 后重建容器。
+用 Docker 的话，在 `docker run` 里加上 `-e 'BGM_COOKIE=...' -e 'BGM_USER_AGENT=...'` 后重建容器。命令里留着 `...` 或 `<Cookie>` 这类占位符时，安装脚本会拒绝运行。
 
 API 的登录检测不需要另外准备令牌：控制台的「把我的 Bangumi 授权交给我的探针」对新运营者默认开启，服务器会把你登录时的 OAuth 令牌下发给你自己的探针，并自动续期。关掉它的话，可以改用 `BGM_API_TOKEN`（在 https://next.bgm.tv/demo/access-token 创建）。
+
+实在不方便提供 Cookie 的话，探针也能只检测公开页面运行，控制台会把它标成「仅公开页面」。之后随时可以补上。
 
 如果某个探针的凭证持续被拒绝，而其他探针在同一检测上一切正常，系统会判定凭证失效，暂停它在相关检测上的投票，并通知你。换了凭证或检测恢复成功后，会自动恢复投票。
 

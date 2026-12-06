@@ -69,6 +69,14 @@ if [[ "$TOKEN" != bgsp_* ]]; then
   : "${PROBE_ID:?PROBE_ID is required with a legacy token}"
   : "${REGION:?REGION is required with a legacy token}"
 fi
+# Commands from the bot carry <Cookie> / <浏览器 UA> placeholders; docs use "...".
+for key in BGM_COOKIE BGM_USER_AGENT; do
+  val="${!key:-}"
+  if [[ "$val" == *"<"*">"* || "$val" == *"..."* || "$val" == *"…"* ]]; then
+    echo "$key still holds a placeholder ($val): put your own value there, or leave it out to check public pages only"
+    exit 1
+  fi
+done
 AGG_URL="${AGG_URL:-$DEFAULT_AGG_URL}"
 # A base URL; old installs carry the v1 ingest endpoint, as the probe accepts.
 AGG_URL="${AGG_URL%/}"
@@ -229,5 +237,15 @@ if [[ -n "$UPGRADE" ]]; then
 else
   echo ">> probe installed. Logs: journalctl -u bangumi-probe -f"
   echo ">> it goes live in $AGG_URL/console within a minute and starts on probation."
-  echo ">> to check signed-in pages too, run this again with BGM_COOKIE='...' BGM_USER_AGENT='...'"
+fi
+if [[ -z "${BGM_COOKIE:-}${BGM_COOKIE_JSON:-}" ]]; then
+  echo
+  echo "!! no BGM_COOKIE: this probe checks public pages only. The signed-in pages of"
+  echo "!! bgm.tv and bangumi.tv, the checks that raise alerts, need your cookie. Run this"
+  echo "!! again with BGM_COOKIE='<cookie>' BGM_USER_AGENT='<that browser's UA>' (the"
+  echo "!! console builds the command for you)."
+elif [[ -z "${BGM_USER_AGENT:-}" ]]; then
+  echo
+  echo "!! BGM_COOKIE is set without BGM_USER_AGENT. Use the User-Agent of the browser the"
+  echo "!! cookie came from, or Bangumi may refuse the session."
 fi

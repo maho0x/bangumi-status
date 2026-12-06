@@ -19,8 +19,9 @@ use bgs_aggregator::monitor::Monitor;
 use bgs_aggregator::status::StatusService;
 use bgs_aggregator::store::SealedTokens;
 use bgs_core::engine::{Params, Standing};
+use bgs_proto::Kind;
 use bgs_proto::console::{ConsoleProbe, IssuedToken, LinkCode, Me, SignatureEntry};
-use bgs_proto::v2::Plan;
+use bgs_proto::v2::{Credential, HttpFacts, Observation, Plan, Report, Timing};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -75,6 +76,7 @@ async fn operators_manage_their_probes() {
         max_probes_per_operator: 2,
         ..Config::default()
     };
+    store.ensure_partitions(now, 2).await.unwrap();
     let monitor = Monitor::start(store.clone(), Params::default(), now).await.unwrap();
     let status = StatusService::new(store.clone(), monitor.clone(), None);
     let notifier = bgs_aggregator::notify::start(&cfg, store.clone(), monitor.clone(), status.clone()).unwrap();
@@ -181,7 +183,54 @@ async fn operators_manage_their_probes() {
     assert_eq!(code, StatusCode::OK);
     let list: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
     assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["bob-osaka", "bob-tokyo"]);
-    assert!(list.iter().all(|p| p.standing == "probation" && p.has_token && !p.online));
+    assert!(list.iter().all(|p| p.standing == "probation" && p.has_token && !p.online && !p.signed_in));
+
+    // A probe that reports a cookie-signed-in check shows as signed in; one
+    // that reports only public pages does not.
+    let report = |probe: &str, signed_in: bool| {
+        let obs = |domain: &str, kind: Kind, credential: Credential| Observation {
+            domain: domain.into(),
+            kind,
+            ts: bgs_aggregator::now(),
+            http: Some(HttpFacts { code: 200, location: None, body_len: 2048 }),
+            timing: Timing { ttfb_ms: Some(120), total_ms: 150 },
+            matched: if credential == Credential::Cookie { vec!["logout".into()] } else { vec![] },
+            credential,
+            cred_fp: (credential == Credential::Cookie).then(|| "0123456789abcdef".into()),
+            ..Observation::default()
+        };
+        let mut results = vec![obs("bgm.tv", Kind::Guest, Credential::None)];
+        if signed_in {
+            results.push(obs("bgm.tv", Kind::Auth, Credential::Cookie));
+        }
+        Report {
+            probe: probe.into(),
+            region: "jp".into(),
+            version: "2.1.0".into(),
+            target: "x86_64-unknown-linux-musl".into(),
+            plan_rev: 0,
+            results,
+        }
+    };
+    let osaka_token = {
+        let (_, body) =
+            send(&router, write("POST", "/api/console/probes/osaka/rotate", "sb", Some(ORIGIN), serde_json::json!({})))
+                .await;
+        serde_json::from_slice::<IssuedToken>(&body).unwrap().token
+    };
+    for (token, r) in [(&issued.token, report("bob-tokyo", true)), (&osaka_token, report("bob-osaka", false))] {
+        let req = Request::post("/api/v2/probe/report")
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(&r).unwrap()))
+            .unwrap();
+        let (code, body) = send(&router, req).await;
+        assert_eq!(code, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    }
+    let (_, body) = send(&router, get("/api/console/probes", "sb")).await;
+    let list: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
+    let signed: Vec<_> = list.iter().map(|p| (p.name.as_str(), p.online, p.signed_in)).collect();
+    assert_eq!(signed, [("bob-osaka", true, false), ("bob-tokyo", true, true)]);
 
     // Others' probes are off limits; rotation revokes the old token.
     assert_eq!(
@@ -298,12 +347,23 @@ async fn operators_manage_their_probes() {
     assert!(bot::respond(&app, "556", &format!("/start {}", code.code)).await.contains("无效"), "single use");
     let listing = bot::respond(&app, "555", "/probes@bgs_test_bot").await;
     assert!(listing.contains("<code>bob-osaka</code>") && listing.contains("试用期"), "{listing}");
+    assert!(listing.contains("仅公开页面") && listing.contains("登录态检测中"), "{listing}");
     let created = bot::respond(&app, "555", "/new nara jp").await;
     assert!(created.contains("每位运营者最多 2 个探针"), "{created}");
     assert!(bot::respond(&app, "555", "/remove kobe").await.contains("已停用探针 <code>bob-kobe</code>"));
     let created = bot::respond(&app, "555", "/new nara jp").await;
     assert!(created.contains("<code>bob-nara</code>") && created.contains("PROBE_TOKEN=bgsp_"), "{created}");
     assert!(!created.contains("PROBE_ID"), "{created}");
+    assert!(
+        created.contains("BGM_COOKIE=&#39;&lt;Cookie&gt;&#39; BGM_USER_AGENT=&#39;&lt;浏览器 UA&gt;&#39; bash"),
+        "{created}"
+    );
+    assert!(
+        created.contains(
+            "-e &#39;BGM_COOKIE=&lt;Cookie&gt;&#39; -e &#39;BGM_USER_AGENT=&lt;浏览器 UA&gt;&#39; img:latest"
+        ),
+        "{created}"
+    );
     assert_eq!(store.probe_chat("bob-nara").await.unwrap().as_deref(), Some("555"));
     bot::respond(&app, "555", "/mute").await;
     assert_eq!(store.probe_chat("bob-nara").await.unwrap(), None, "muted operators get no DMs");

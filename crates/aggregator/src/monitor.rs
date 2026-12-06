@@ -11,6 +11,7 @@ use bgs_core::engine::{ComponentEngine, CredState, Event, EventKind, Incident, P
 use bgs_core::evidence::Evidence;
 use bgs_core::target::{self, ComponentKey};
 use bgs_proto::api::ProbeView;
+use bgs_proto::v2::Credential;
 use tokio::sync::broadcast;
 
 use crate::store::Store;
@@ -185,6 +186,17 @@ impl Monitor {
             })
             .map(|t| (t.label.to_string(), "credential"))
             .collect()
+    }
+
+    /// Whether `probe` voted on a cookie-signed-in component (the main
+    /// sites' signed-in checks) within `within` seconds. A probe without a
+    /// cookie skips those targets entirely.
+    pub fn signed_in(&self, probe: &str, now: i64, within: i64) -> bool {
+        let engines = self.engines.lock().expect("engines lock");
+        target::ALL
+            .iter()
+            .filter(|t| t.credential == Credential::Cookie)
+            .any(|t| engines.get(&t.key()).is_some_and(|e| e.votes().any(|v| v.probe == probe && now - v.ts <= within)))
     }
 
     /// The live view of every monitored component, in UI order.

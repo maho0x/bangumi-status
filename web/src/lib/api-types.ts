@@ -214,7 +214,14 @@ agreement?: number, agreement_checks: number, issues: Array<ProbeIssue>,
 /**
  * The probe holds a console-issued token.
  */
-has_token: boolean, };
+has_token: boolean, 
+/**
+ * The probe is running the main sites' signed-in checks (it has a
+ * cookie): it voted on one of them within the last few minutes. Without
+ * one it checks public pages only, and those signed-in components, the
+ * ones that alert, never hear from it.
+ */
+signed_in: boolean, };
 
 export type NewProbe = { 
 /**
