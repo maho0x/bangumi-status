@@ -15,6 +15,7 @@ import (
 
 	"bangumi-status/internal/cache"
 	"bangumi-status/internal/config"
+	"bangumi-status/internal/qq"
 	"bangumi-status/internal/sse"
 	"bangumi-status/internal/status"
 	"bangumi-status/internal/store"
@@ -87,6 +88,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reactions", s.handleReactions)
 	mux.HandleFunc("POST /api/reactions", s.handleReact)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
+	if s.cfg.QQAppSecret != "" {
+		mux.HandleFunc("POST /api/qqbot/callback", qq.Callback(s.cfg.QQAppSecret, s.cfg.QQGroupOpenID))
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	mux.Handle("/", s.spa())
 	return securityHeaders(logRequests(mux))

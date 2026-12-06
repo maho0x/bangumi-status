@@ -1,12 +1,12 @@
 <script lang="ts">
   import StatusIcon from "./StatusIcon.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { fmtDurationLong, incidentLabel, nowSec } from "../lib/format";
+  import { fmtDurationLong, incidentLabel, isIncident, nowSec } from "../lib/format";
   import type { Overall } from "../lib/api-types";
 
   let { overall }: { overall: Overall | null } = $props();
 
-  const affected = $derived((overall?.components ?? []).filter((c) => c.status !== "ok" && c.kind !== "guest"));
+  const affected = $derived((overall?.components ?? []).filter((c) => c.kind !== "guest" && (isIncident(c.status) || c.since && c.outage_status)));
   const now = $derived(overall?.updated_at || nowSec());
 </script>
 
@@ -19,18 +19,24 @@
     <div class="list">
       {#each affected as c (c.domain + "|" + c.kind)}
         {@const views = c.probe_views ?? []}
-        {@const bad = views.filter((v) => v.status !== "ok").length}
+        {@const current = views.filter((v) => now - v.ts <= 180)}
+        {@const bad = current.filter((v) => isIncident(v.status)).length}
+        {@const severity = c.outage_status ?? c.status}
         <div class="card card--{c.status}">
           <div class="icon"><StatusIcon status={c.status} /></div>
           <div class="body">
             <!-- Guest endpoints are filtered out, so the domain alone names it. -->
-            <div class="title"><span class="sev">{incidentLabel(c.status)}</span> — {c.domain}</div>
+            <div class="title"><span class="sev">{incidentLabel(severity)}</span> — {c.domain}</div>
             <div class="meta">
               <!-- How long the outage has run: the same live `since` the banner counts from. -->
-              <span class="mono">{t("held_label")} {fmtDurationLong(now - (c.since ?? now))}</span>
-              {#if bad && views.length}
-                <span class="sep">·</span>
-                <span>{t("probes_failing", bad, views.length)}</span>
+              {#if c.status === "none"}
+                <span>{t("outage_recovery_unknown")}</span>
+              {:else}
+                <span class="mono">{t("held_label")} {fmtDurationLong(now - (c.since ?? now))}</span>
+                {#if bad}
+                  <span class="sep">·</span>
+                  <span>{t("probes_failing", bad, current.length)}</span>
+                {/if}
               {/if}
             </div>
           </div>

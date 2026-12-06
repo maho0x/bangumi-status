@@ -1,7 +1,7 @@
 <script lang="ts">
   import StatusIcon from "./StatusIcon.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { fmtDurationLong, fmtUptime } from "../lib/format";
+  import { fmtDurationLong, fmtUptime, isIncident, statusRank } from "../lib/format";
   import type { Overall, Status } from "../lib/api-types";
 
   let { overall, error }: { overall: Overall | null; error: string } = $props();
@@ -10,19 +10,16 @@
   // on their group instead.
   const nonGuest = $derived((overall?.components ?? []).filter((c) => c.kind !== "guest"));
   const status = $derived(
-    nonGuest.reduce<Status>((w, c) => (rank(c.status) > rank(w) ? c.status : w), "ok"),
+    nonGuest.reduce<Status>((w, c) => (statusRank(c.status) > statusRank(w) ? c.status : w), nonGuest.length ? "ok" : "none"),
   );
-  const affected = $derived(nonGuest.filter((c) => c.status !== "ok").length);
+  const affected = $derived(nonGuest.filter((c) => isIncident(c.status)).length);
+  const missing = $derived(nonGuest.filter((c) => c.status === "none").length);
   // How long the current outage has lasted: the earliest live-derived `since`
   // among affected components, the same stamp the backend reports.
   const since = $derived(
-    nonGuest.filter((c) => c.status !== "ok" && c.since).reduce<number | null>((m, c) => (m == null || c.since! < m ? c.since! : m), null),
+    nonGuest.filter((c) => isIncident(c.status) && c.since).reduce<number | null>((m, c) => (m == null || c.since! < m ? c.since! : m), null),
   );
   const avgUptime = $derived(nonGuest.reduce((a, c) => a + (c.uptime || 0), 0) / (nonGuest.length || 1));
-
-  function rank(s: Status) {
-    return s === "down" ? 2 : s === "degraded" ? 1 : 0;
-  }
 
   const state = $derived(error ? "down" : overall ? status : "loading");
 </script>
@@ -36,7 +33,11 @@
         <p>{error}</p>
       {:else if overall}
         <h1>{t(`banner_${status}`)}</h1>
-        <p>{affected ? t("banner_sub_affected", affected, nonGuest.length) : t("banner_sub_all", nonGuest.length)}</p>
+        <p>
+          {#if affected}{t("banner_sub_affected", affected, nonGuest.length)}{/if}
+          {#if missing}{t("banner_sub_missing", missing, nonGuest.length)}{/if}
+          {#if !affected && !missing && nonGuest.length}{t("banner_sub_all", nonGuest.length)}{/if}
+        </p>
       {:else}
         <h1>{t("banner_loading")}</h1>
         <p>{t("banner_loading_sub")}</p>

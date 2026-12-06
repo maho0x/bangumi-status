@@ -1,5 +1,5 @@
 // Command aggregator receives probe results, serves the status page and API,
-// and announces outages on Telegram.
+// and announces outages on Telegram and QQ.
 package main
 
 import (
@@ -11,17 +11,20 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"bangumi-status/internal/config"
 	"bangumi-status/internal/jobs"
+	"bangumi-status/internal/qq"
 	"bangumi-status/internal/server"
 	"bangumi-status/internal/status"
 	"bangumi-status/internal/store"
 	"bangumi-status/internal/telegram"
 	"bangumi-status/internal/types"
 	"bangumi-status/internal/wikistats"
+	"bangumi-status/internal/wikitopics"
 	"bangumi-status/web"
 )
 
@@ -65,6 +68,39 @@ func run(addr, dsn string) error {
 	if tg.Enabled() {
 		slog.Info("telegram notifications enabled")
 	}
+	qb := qq.New(cfg.QQAppID, cfg.QQAppSecret, cfg.QQGroupOpenID)
+	switch {
+	case qb.Enabled():
+		slog.Info("qq notifications enabled")
+	case cfg.QQAppSecret != "":
+		slog.Info("qq notifications disabled: QQ_BOT_APPID, QQ_BOT_SECRET and QQ_GROUP_OPENID are all required; /api/qqbot/callback logs group_openid values meanwhile")
+	}
+	ob := qq.NewOneBot(cfg.OneBotURL, cfg.OneBotToken, cfg.OneBotGroupID)
+	if ob.Enabled() {
+		slog.Info("onebot mention replies configured", "group_id", cfg.OneBotGroupID)
+		watcher := &wikitopics.Watcher{
+			URL:       cfg.WikiTopicsURL,
+			UserAgent: cfg.BangumiUserAgent,
+			Store:     st,
+			Send:      ob.SendText,
+		}
+		go jobs.Every(ctx, cfg.WikiTopicsInterval, func(ctx context.Context) {
+			if err := watcher.Poll(ctx); err != nil {
+				slog.Warn("wiki topics poll", "err", err)
+			}
+		})
+		slog.Info("wiki topics watcher enabled", "interval", cfg.WikiTopicsInterval)
+	}
+	if cfg.OneBotURL != "" {
+		admin := telegram.New(cfg.TelegramToken, cfg.OneBotAdminChatID, nil)
+		if admin.Enabled() {
+			go jobs.Every(ctx, time.Minute, func(ctx context.Context) { ob.CheckHealth(ctx, admin.SendNotice) })
+			slog.Info("onebot health monitoring enabled")
+		}
+		if !ob.Enabled() {
+			slog.Info("onebot alerts disabled until ONEBOT_GROUP_ID is configured")
+		}
+	}
 	srv := server.New(ctx, cfg, st, web.FS())
 	svc := status.New(st, cfg.StatusCachePath, tg.UpdateSummary, srv.StatusChanged)
 	srv.SetStatus(svc)
@@ -83,7 +119,7 @@ func run(addr, dsn string) error {
 	})
 	go jobs.Every(ctx, time.Hour, srv.PurgeReactions)
 	go jobs.Every(ctx, time.Minute, srv.RecordTraffic)
-	if tg.Enabled() {
+	if tg.Enabled() || qb.Enabled() {
 		// A fixed cadence, independent of how long snapshot refreshes take,
 		// keeps the notifier's two-observation debounce meaningful.
 		go jobs.Every(ctx, 20*time.Second, func(ctx context.Context) {
@@ -92,8 +128,14 @@ func run(addr, dsn string) error {
 				slog.Error("notifier rollups", "err", err)
 				return
 			}
-			tg.Process(comps)
+			// Concurrently, so one slow chat API never delays the other.
+			var wg sync.WaitGroup
+			wg.Go(func() { tg.Process(comps) })
+			wg.Go(func() { qb.Process(comps) })
+			wg.Wait()
 		})
+	}
+	if tg.Enabled() {
 		go jobs.Daily(ctx, types.CST, func(ctx context.Context, day time.Time) { dailyReport(ctx, st, tg, day) })
 	}
 	if cfg.BangumiCookie == "" {

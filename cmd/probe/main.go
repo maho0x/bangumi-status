@@ -24,6 +24,7 @@ import (
 
 func main() {
 	interval := flag.Duration("interval", 60*time.Second, "check interval")
+	mainAuthOnly := flag.Bool("main-auth-only", false, "check only authenticated access to the main sites")
 	flag.Parse()
 
 	cfg, err := config.LoadProbe()
@@ -32,8 +33,16 @@ func main() {
 		os.Exit(1)
 	}
 	runner := check.NewRunner(check.Config{UserAgent: cfg.UserAgent, Cookie: cfg.Cookie, APIToken: cfg.APIToken, Timeout: 15 * time.Second})
+	checkRound := runner.RunAll
 	mode := "auth+guest"
-	if cfg.Cookie == "" && cfg.APIToken == "" {
+	if *mainAuthOnly {
+		if cfg.Cookie == "" {
+			slog.Error("main-auth-only requires BGM_COOKIE or BGM_COOKIE_JSON")
+			os.Exit(1)
+		}
+		checkRound = runner.RunMainAuth
+		mode = "main-auth-only"
+	} else if cfg.Cookie == "" && cfg.APIToken == "" {
 		mode = "guest-only (no BGM_COOKIE / BGM_API_TOKEN)"
 	}
 	slog.Info("probe starting", "id", cfg.ID, "region", cfg.Region, "interval", *interval, "agg", cfg.AggURL, "mode", mode)
@@ -44,7 +53,7 @@ func main() {
 	jobs.Every(ctx, *interval, func(ctx context.Context) {
 		checkCtx, done := context.WithTimeout(ctx, 45*time.Second)
 		defer done()
-		out := runner.RunAll(checkCtx)
+		out := checkRound(checkCtx)
 		counts := map[types.Status]int{}
 		for i := range out.Results {
 			out.Results[i].Probe, out.Results[i].Region = cfg.ID, cfg.Region

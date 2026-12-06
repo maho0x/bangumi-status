@@ -111,6 +111,9 @@ const REGION_LABEL: Record<string, string> = {
 };
 export const regionLabel = (code: string) => REGION_LABEL[code] ?? code;
 
+export const statusRank = (s: string) => ({ ok: 0, none: 1, degraded: 2, down: 3 })[s] ?? 1;
+export const isIncident = (s: string) => s === "degraded" || s === "down";
+
 /** Severity order for sorting: down first. */
 export const severityRank = (s: string) => ({ down: 0, degraded: 1 })[s] ?? 9;
 

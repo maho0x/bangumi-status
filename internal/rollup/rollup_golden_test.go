@@ -79,7 +79,7 @@ func TestRollupGolden(t *testing.T) {
 		views("jp", deg, 5, "hk", deg, 5, "sg", ok, 3, "us", ok, 1),
 		views("cn", down, 1),
 	} {
-		st, last, a, b := Live(vs)
+		st, last, a, b := Live(vs, now)
 		ago := int64(-1)
 		if last > 0 {
 			ago = now - last
@@ -128,5 +128,50 @@ func TestRollupGolden(t *testing.T) {
 	}
 	if string(want) != string(got) {
 		t.Fatalf("golden mismatch against %s; got:\n%s", path, got)
+	}
+}
+
+func TestLiveRequiresFreshConclusiveQuorum(t *testing.T) {
+	const now = 1000
+	views := []types.ProbeView{
+		{Probe: "a", TS: now, Status: types.StatusOK},
+		{Probe: "b", TS: now, Status: types.StatusNone},
+		{Probe: "c", TS: now - StaleAfter - 1, Status: types.StatusOK},
+		{Probe: "d", Region: ExcludedRegion, TS: now, Status: types.StatusOK},
+	}
+	if st, last, active, bad := Live(views, now); st != types.StatusNone || last != now || active != 2 || bad != 0 {
+		t.Fatalf("inconclusive votes yielded %q last=%d active=%d bad=%d", st, last, active, bad)
+	}
+	views[1].Status = types.StatusOK
+	if st, _, _, _ := Live(views, now); st != types.StatusOK {
+		t.Errorf("two fresh normal votes yielded %q", st)
+	}
+	views[0].Status, views[1].Status = types.StatusDown, types.StatusDown
+	if st, _, _, _ := Live(views, now); st != types.StatusDown {
+		t.Errorf("two fresh outage votes yielded %q", st)
+	}
+}
+
+func TestWalkerKeepsAnOutageOpenAcrossMissingCoverage(t *testing.T) {
+	w := NewWalker()
+	w.Add(1000, "a", types.StatusDown)
+	w.Add(1001, "b", types.StatusDown)
+	w.Add(1200, "a", types.StatusNone)
+	w.Add(1210, "b", types.StatusNone)
+	w.Add(2000, "a", types.StatusDown)
+	w.Add(2001, "b", types.StatusDown)
+	w.Add(2100, "a", types.StatusOK)
+	w.Add(2101, "b", types.StatusOK)
+	w.Add(2200, "a", types.StatusDown)
+	w.Add(2201, "b", types.StatusDown)
+
+	incs := w.Finish()
+	if len(incs) != 2 || incs[0].StartTS != 1001 || incs[0].EndTS != 2001 || incs[1].StartTS != 2201 {
+		t.Fatalf("want one outage across missing coverage and a new outage after healthy quorum, got %+v", incs)
+	}
+
+	merged := MergeOngoing(incs[:1], 2000, 2050, types.StatusDown, 2, 2)
+	if len(merged) != 1 || merged[0].StartTS != 1001 || merged[0].DurationS != 1049 {
+		t.Fatalf("want the ongoing incident to keep the confirmed original start, got %+v", merged)
 	}
 }

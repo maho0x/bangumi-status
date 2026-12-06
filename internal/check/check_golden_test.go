@@ -2,6 +2,7 @@ package check
 
 import (
 	"bangumi-status/internal/target"
+	"bangumi-status/internal/types"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,7 @@ func TestGolden(t *testing.T) {
 	}{
 		{"ok-marker", 200, `<a href="/logout">Logout</a> online: 1234`, false},
 		{"ok-nomarker", 200, `hello`, false},
+		{"chobits-mysql", 200, `<h2>Chobits Said:</h2>Can not connect to MySQL server<br>Script: /router.php`, false},
 		{"redirect", 302, ``, false},
 		{"unauth", 401, ``, false},
 		{"forbidden", 403, ``, false},
@@ -131,5 +133,28 @@ func TestGolden(t *testing.T) {
 	}
 	if string(want) != string(got) {
 		t.Fatalf("golden mismatch; diff %s against output:\n%s", path, got)
+	}
+}
+
+func TestMainAuthOnly(t *testing.T) {
+	r := NewRunner(Config{Cookie: "c=1"})
+	var hosts []string
+	r.client.Transport = rtFunc(func(req *http.Request) (*http.Response, error) {
+		hosts = append(hosts, req.URL.Host)
+		if req.Header.Get("Cookie") != "c=1" {
+			t.Errorf("%s: missing Cookie", req.URL.Host)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("<a href=/logout>Logout</a>")),
+		}, nil
+	})
+	out := r.RunMainAuth(context.Background())
+	if strings.Join(hosts, ",") != "bgm.tv,bangumi.tv" || len(out.Results) != 2 || out.OnlineCount != 0 {
+		t.Fatalf("acquired %v, %+v", hosts, out)
+	}
+	for _, res := range out.Results {
+		if res.Kind != types.KindAuth || res.Status != types.StatusOK {
+			t.Errorf("unexpected result %+v", res)
+		}
 	}
 }

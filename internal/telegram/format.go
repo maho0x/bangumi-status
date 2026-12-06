@@ -70,11 +70,13 @@ func renderDailyReport(date string, items []DailyReportItem) string {
 	return b.String()
 }
 
-// summaryDomains are the pinned summary's rows. The summary tracks
-// authenticated access only. NOTE: "next.bgm.tv" matches no component (that
-// target's domain is "next.bgm.tv/p1"), so its row always reads OK; kept as-is
-// to leave the pinned message unchanged.
-var summaryDomains = []string{"bgm.tv", "bangumi.tv", "next.bgm.tv", "api.bgm.tv"}
+// The pinned summary tracks authenticated access.
+var summaryDomains = []struct{ label, domain string }{
+	{"bgm.tv", "bgm.tv"},
+	{"bangumi.tv", "bangumi.tv"},
+	{"next.bgm.tv", "next.bgm.tv/p1"},
+	{"api.bgm.tv", "api.bgm.tv"},
+}
 
 func renderSummary(overall *types.Overall) string {
 	type row struct {
@@ -83,18 +85,18 @@ func renderSummary(overall *types.Overall) string {
 	}
 	rows := map[string]*row{}
 	for _, d := range summaryDomains {
-		rows[d] = &row{status: types.StatusOK, uptime: 100}
+		rows[d.domain] = &row{status: types.StatusNone}
 	}
 	for _, c := range overall.Components {
 		if r, ok := rows[c.Domain]; ok && c.Kind != types.KindGuest {
-			r.status = types.Worst(r.status, c.Status)
+			r.status = c.Status
 			r.uptime = c.Uptime
 		}
 	}
 
 	worst, affected := types.StatusOK, 0
 	for _, r := range rows {
-		if r.status != types.StatusOK {
+		if r.status.IsIncident() {
 			affected++
 		}
 		worst = types.Worst(worst, r.status)
@@ -106,15 +108,17 @@ func renderSummary(overall *types.Overall) string {
 		fmt.Fprintf(&b, "🟡 <b>部分服务异常（%d 个）</b>\n", affected)
 	case types.StatusDown:
 		fmt.Fprintf(&b, "🔴 <b>服务中断（%d 个）</b>\n", affected)
+	case types.StatusNone:
+		b.WriteString("⚪ <b>部分服务缺少近期探针数据</b>\n")
 	default:
 		b.WriteString("✅ <b>全部系统正常</b>\n")
 	}
 
 	// Monospace table; the longest name, "next.bgm.tv", pads to 13.
 	b.WriteString("\n<code>")
-	label := map[types.Status]string{types.StatusOK: " OK ", types.StatusDegraded: "WARN", types.StatusDown: "DOWN"}
+	label := map[types.Status]string{types.StatusOK: " OK ", types.StatusDegraded: "WARN", types.StatusDown: "DOWN", types.StatusNone: " —  "}
 	for _, d := range summaryDomains {
-		fmt.Fprintf(&b, "%-13s [%s] %s\n", d, label[rows[d].status], fmtUptimeShort(rows[d].uptime))
+		fmt.Fprintf(&b, "%-13s [%s] %s\n", d.label, label[rows[d.domain].status], fmtUptimeShort(rows[d.domain].uptime))
 	}
 	b.WriteString("</code>")
 

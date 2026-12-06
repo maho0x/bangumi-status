@@ -44,10 +44,11 @@ func norm(s string) string {
 
 // harness wires a Telegram to a fake Bot API and records every call.
 type harness struct {
-	tg       *Telegram
-	log      []string
-	nextID   int
-	editGone bool
+	lastCheck int64
+	tg        *Telegram
+	log       []string
+	nextID    int
+	editGone  bool
 }
 
 func newHarness() *harness {
@@ -84,6 +85,7 @@ func newHarness() *harness {
 
 // tick feeds one Process call. spec is "domain|kind=status[@sinceAgo]" items.
 func (h *harness) tick(spec ...string) {
+	h.lastCheck++
 	var comps []types.ComponentStatus
 	for _, s := range spec {
 		kv := strings.SplitN(s, "=", 2)
@@ -95,7 +97,7 @@ func (h *harness) tick(spec ...string) {
 			since = time.Now().Unix() - ago
 			st = st[:i]
 		}
-		comps = append(comps, types.ComponentStatus{Domain: dk[0], Kind: types.Kind(dk[1]), Status: types.Status(st), Since: since})
+		comps = append(comps, types.ComponentStatus{Domain: dk[0], Kind: types.Kind(dk[1]), Status: types.Status(st), Since: since, LastCheck: h.lastCheck})
 	}
 	h.tg.Process(comps)
 }
@@ -232,5 +234,42 @@ func TestTelegramGolden(t *testing.T) {
 	}
 	if string(want) != string(got) {
 		t.Fatalf("golden mismatch against %s; got:\n%s", path, got)
+	}
+}
+
+func TestMissingCoverageInterruptsRecoveryDebounce(t *testing.T) {
+	h := newHarness()
+	h.tick(bgm + "=ok")
+	h.tick(bgm + "=down")
+	h.tick(bgm + "=down")
+	outageCalls := len(h.log)
+	h.tick(bgm + "=ok")
+	h.tick(bgm + "=none")
+	h.tick(bgm + "=none")
+	h.tick(bgm + "=ok")
+	if len(h.log) != outageCalls {
+		t.Fatalf("missing coverage or a single healthy observation sent a notice: %v", h.log)
+	}
+	h.tick(bgm + "=ok")
+	if len(h.log) != outageCalls+1 || !strings.Contains(h.log[outageCalls], "活了") {
+		t.Fatalf("two healthy observations should send one recovery: %v", h.log)
+	}
+}
+
+func TestARecoveryNeedsAnUpdatedCheck(t *testing.T) {
+	h := newHarness()
+	h.tick(bgm + "=ok")
+	h.tick(bgm + "=down")
+	h.tick(bgm + "=down")
+	outageCalls := len(h.log)
+	h.tick(bgm + "=ok")
+	h.lastCheck--
+	h.tick(bgm + "=ok")
+	if len(h.log) != outageCalls {
+		t.Fatalf("repeated healthy snapshot sent a recovery: %v", h.log)
+	}
+	h.tick(bgm + "=ok")
+	if len(h.log) != outageCalls+1 || !strings.Contains(h.log[outageCalls], "活了") {
+		t.Fatalf("fresh healthy check should send one recovery: %v", h.log)
 	}
 }

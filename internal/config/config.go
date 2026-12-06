@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,10 +30,23 @@ type Aggregator struct {
 	TelegramToken  string
 	TelegramChatID string
 
-	WikiStatsURL      string
-	WikiStatsInterval time.Duration
-	BangumiUserAgent  string
-	BangumiCookie     string
+	// QQ official bot. The secret alone enables the webhook that reveals
+	// group_openid; alerts need all three.
+	QQAppID       string
+	QQAppSecret   string
+	QQGroupOpenID string
+
+	OneBotURL         string
+	OneBotToken       string
+	OneBotGroupID     int64
+	OneBotAdminChatID string
+
+	WikiStatsURL       string
+	WikiStatsInterval  time.Duration
+	WikiTopicsURL      string
+	WikiTopicsInterval time.Duration
+	BangumiUserAgent   string
+	BangumiCookie      string
 
 	StatusCachePath string
 }
@@ -44,17 +59,47 @@ func LoadAggregator(addr, dsn string) (Aggregator, error) {
 		return Aggregator{}, fmt.Errorf("parse INGEST_SECRETS: %w", err)
 	}
 	c := Aggregator{
-		Addr:              addr,
-		DBDSN:             dsn,
-		IngestSecret:      os.Getenv("INGEST_SECRET"),
-		TokenPrefixes:     prefixes,
-		TelegramToken:     os.Getenv("TELEGRAM_BOT_TOKEN"),
-		TelegramChatID:    os.Getenv("TELEGRAM_CHAT_ID"),
-		WikiStatsURL:      env("WIKI_STATS_URL", "https://chii.in/wiki/stats"),
-		WikiStatsInterval: duration("WIKI_STATS_INTERVAL", time.Hour, 5*time.Minute),
-		BangumiUserAgent:  env("BGM_USER_AGENT", "BangumiStatus/1.0 (+https://bgm-status.ry.mk)"),
-		BangumiCookie:     cookie(),
-		StatusCachePath:   env("STATUS_CACHE_PATH", "/var/lib/bangumi-status/status-cache.json"),
+		Addr:               addr,
+		DBDSN:              dsn,
+		IngestSecret:       os.Getenv("INGEST_SECRET"),
+		TokenPrefixes:      prefixes,
+		TelegramToken:      os.Getenv("TELEGRAM_BOT_TOKEN"),
+		TelegramChatID:     os.Getenv("TELEGRAM_CHAT_ID"),
+		QQAppID:            strings.TrimSpace(os.Getenv("QQ_BOT_APPID")),
+		QQAppSecret:        strings.TrimSpace(os.Getenv("QQ_BOT_SECRET")),
+		QQGroupOpenID:      strings.TrimSpace(os.Getenv("QQ_GROUP_OPENID")),
+		OneBotURL:          strings.TrimSpace(os.Getenv("ONEBOT_HTTP_URL")),
+		OneBotToken:        strings.TrimSpace(os.Getenv("ONEBOT_ACCESS_TOKEN")),
+		OneBotAdminChatID:  strings.TrimSpace(os.Getenv("ONEBOT_ADMIN_CHAT_ID")),
+		WikiStatsURL:       env("WIKI_STATS_URL", "https://chii.in/wiki/stats"),
+		WikiStatsInterval:  duration("WIKI_STATS_INTERVAL", time.Hour, 5*time.Minute),
+		WikiTopicsURL:      env("WIKI_TOPICS_URL", "https://next.bgm.tv/p1/groups/wiki/topics?limit=20"),
+		WikiTopicsInterval: duration("WIKI_TOPICS_INTERVAL", 30*time.Second, 30*time.Second),
+		BangumiUserAgent:   env("BGM_USER_AGENT", "BangumiStatus/1.0 (+https://bgm-status.ry.mk)"),
+		BangumiCookie:      cookie(),
+		StatusCachePath:    env("STATUS_CACHE_PATH", "/var/lib/bangumi-status/status-cache.json"),
+	}
+	if c.OneBotURL == "" && (c.OneBotToken != "" || c.OneBotAdminChatID != "" || strings.TrimSpace(os.Getenv("ONEBOT_GROUP_ID")) != "") {
+		return c, errors.New("ONEBOT_HTTP_URL is required with OneBot settings")
+	}
+	if c.OneBotURL != "" {
+		u, err := url.Parse(c.OneBotURL)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return c, errors.New("ONEBOT_HTTP_URL must be an HTTP(S) URL without credentials, query, or fragment")
+		}
+		if c.OneBotToken == "" {
+			return c, errors.New("ONEBOT_ACCESS_TOKEN is required with ONEBOT_HTTP_URL")
+		}
+		if raw := strings.TrimSpace(os.Getenv("ONEBOT_GROUP_ID")); raw != "" {
+			id, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || id <= 0 {
+				return c, errors.New("ONEBOT_GROUP_ID must be a positive QQ group number (not group_openid)")
+			}
+			c.OneBotGroupID = id
+		}
+		if c.OneBotAdminChatID != "" && c.TelegramToken == "" {
+			return c, errors.New("TELEGRAM_BOT_TOKEN is required with ONEBOT_ADMIN_CHAT_ID")
+		}
 	}
 	if c.IngestSecret == "" && len(c.TokenPrefixes) == 0 {
 		return c, errors.New("INGEST_SECRET or INGEST_SECRETS env var is required")
@@ -83,7 +128,7 @@ func LoadProbe() (Probe, error) {
 		AggURL:       os.Getenv("AGG_URL"),
 		IngestSecret: os.Getenv("INGEST_SECRET"),
 		UserAgent:    env("BGM_USER_AGENT", "bangumi-status-probe/1.0"),
-		Cookie:       os.Getenv("BGM_COOKIE"),
+		Cookie:       cookie(),
 		APIToken:     os.Getenv("BGM_API_TOKEN"),
 	}
 	for k, v := range map[string]string{"PROBE_ID": c.ID, "REGION": os.Getenv("REGION"), "AGG_URL": c.AggURL, "INGEST_SECRET": c.IngestSecret} {

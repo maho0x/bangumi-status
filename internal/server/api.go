@@ -39,11 +39,14 @@ func (s *Server) handleMini(w http.ResponseWriter, r *http.Request) {
 			updatedAt = max(updatedAt, c.LastCheck)
 		}
 	}
-	worst := types.StatusOK
+	var worst types.Status
 	for _, c := range comps {
 		if c.Domain == "bgm.tv" || c.Domain == "bangumi.tv" {
 			worst = types.Worst(worst, c.Status)
 		}
+	}
+	if worst == "" {
+		worst = types.StatusNone
 	}
 	writeJSON(w, "public, max-age=20", map[string]any{
 		"status": worst, "message": worst.Message(), "updated_at": updatedAt,

@@ -60,6 +60,11 @@ type snapshot struct {
 	at      time.Time
 }
 
+type outage struct {
+	since  int64
+	status types.Status
+}
+
 type Service struct {
 	store     *store.Store
 	cachePath string
@@ -71,21 +76,18 @@ type Service struct {
 	refresh chan struct{}
 	history *cache.Value[map[types.ComponentKey]history]
 
-	// outageSince records when each component's live status last left ok. It
-	// is the single source of truth for "ongoing for", derived from the same
-	// signal as the live status so the two can never disagree, and restored
-	// from the persisted snapshot so it survives restarts.
-	outageMu    sync.Mutex
-	outageSince map[types.ComponentKey]int64
+	// Unknown coverage preserves an unresolved outage and its last severity.
+	outageMu sync.Mutex
+	outages  map[types.ComponentKey]outage
 }
 
 func New(st *store.Store, cachePath string, onUpdate ...func(*types.Overall)) *Service {
 	s := &Service{
-		store:       st,
-		cachePath:   cachePath,
-		onUpdate:    onUpdate,
-		refresh:     make(chan struct{}, 1),
-		outageSince: map[types.ComponentKey]int64{},
+		store:     st,
+		cachePath: cachePath,
+		onUpdate:  onUpdate,
+		refresh:   make(chan struct{}, 1),
+		outages:   map[types.ComponentKey]outage{},
 	}
 	s.history = cache.NewValue(historyTTL, s.computeHistories)
 	s.load()
@@ -95,7 +97,7 @@ func New(st *store.Store, cachePath string, onUpdate ...func(*types.Overall)) *S
 // Snapshot returns the latest snapshot without triggering a refresh.
 func (s *Service) Snapshot() (*types.Overall, bool) {
 	if c := s.current.Load(); c != nil {
-		return c.overall, true
+		return displaySnapshot(c.overall, time.Now().Unix()), true
 	}
 	return nil, false
 }
@@ -110,7 +112,7 @@ func (s *Service) Get() (*types.Overall, error) {
 	if c == nil {
 		return nil, ErrWarming
 	}
-	return c.overall, nil
+	return displaySnapshot(c.overall, time.Now().Unix()), nil
 }
 
 // RequestRefresh asks Run to recompute soon. It never blocks: a pending
@@ -162,45 +164,77 @@ func (s *Service) Refresh() {
 	})
 }
 
-// trackOutage stamps when key's current non-ok streak began and returns it,
-// or clears it and returns 0 when the component is ok. Caller holds outageMu.
-func (s *Service) trackOutage(key types.ComponentKey, st types.Status, now int64) int64 {
-	if st == types.StatusOK {
-		delete(s.outageSince, key)
-		return 0
+// trackOutage keeps the last confirmed outage until probes confirm recovery.
+// Caller holds outageMu.
+func (s *Service) trackOutage(key types.ComponentKey, st types.Status, now int64) outage {
+	switch {
+	case st == types.StatusOK:
+		delete(s.outages, key)
+	case st.IsIncident():
+		o := s.outages[key]
+		if o.since == 0 {
+			o.since = now
+		}
+		o.status = types.Worst(o.status, st)
+		s.outages[key] = o
 	}
-	if s.outageSince[key] == 0 {
-		s.outageSince[key] = now
-	}
-	return s.outageSince[key]
+	return s.outages[key]
 }
 
-// Rollups is the cheap live-only view the notifier polls: current status and
-// outage start per component, without history.
+// Rollups is the cheap live-only view the notifier polls, without history.
 func (s *Service) Rollups(ctx context.Context) ([]types.ComponentStatus, error) {
+	comps, err := s.rollups(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i, c := range comps {
+		if c.Status == types.StatusOK {
+			var last int64
+			for _, v := range c.ProbeViews {
+				if v.Status == types.StatusOK && v.Region != rollup.ExcludedRegion {
+					last = max(last, v.TS)
+				}
+			}
+			comps[i].LastCheck = last
+		}
+	}
+	return comps, nil
+}
+
+func (s *Service) rollups(ctx context.Context, hist map[types.ComponentKey]history) ([]types.ComponentStatus, error) {
 	comps := target.Components()
+	// Read and apply observations in one order even when the notifier and
+	// snapshot jobs run concurrently.
+	s.outageMu.Lock()
+	defer s.outageMu.Unlock()
 	views, err := s.store.LatestPerProbe(ctx, comps)
 	if err != nil {
 		return nil, err
 	}
+
 	now := time.Now().Unix()
-	out := make([]types.ComponentStatus, len(comps))
-	s.outageMu.Lock()
-	defer s.outageMu.Unlock()
-	for i, c := range comps {
-		st, last, _, _ := rollup.Live(views[c.Key()])
-		out[i] = types.ComponentStatus{Domain: c.Domain, Kind: c.Kind, Status: st, LastCheck: last,
-			Since: s.trackOutage(c.Key(), st, now)}
+	out := make([]types.ComponentStatus, 0, len(comps))
+	for _, c := range comps {
+		v := views[c.Key()]
+		st, last, active, bad := rollup.Live(v, now)
+		o := s.trackOutage(c.Key(), st, now)
+		h := hist[c.Key()]
+		incidents := h.incidents
+		if st.IsIncident() && hist != nil {
+			incidents = rollup.MergeOngoing(incidents, o.since, now, o.status, bad, active)
+			ongoing := incidents[len(incidents)-1]
+			o = outage{since: ongoing.StartTS, status: ongoing.Status}
+			s.outages[c.Key()] = o
+		}
+		out = append(out, types.ComponentStatus{
+			Domain: c.Domain, Kind: c.Kind, Label: c.Label, Status: st, Uptime: h.uptime, Since: o.since,
+			OutageStatus: o.status, Days: h.days, LastCheck: last, ProbeViews: v, Incidents: incidents,
+		})
 	}
 	return out, nil
 }
 
 func (s *Service) compute(ctx context.Context) (*types.Overall, error) {
-	comps := target.Components()
-	views, err := s.store.LatestPerProbe(ctx, comps)
-	if err != nil {
-		return nil, err
-	}
 	hist, err := s.history.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -213,30 +247,43 @@ func (s *Service) compute(ctx context.Context) (*types.Overall, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	now := time.Now().Unix()
-	out := &types.Overall{UpdatedAt: now, Probes: probes, Online: online, Status: types.StatusOK}
-	s.outageMu.Lock()
-	for _, c := range comps {
-		v := views[c.Key()]
-		st, last, active, bad := rollup.Live(v)
-		since := s.trackOutage(c.Key(), st, now)
-		h := hist[c.Key()]
-		// The walk is cached and lags; fold the live outage in so the list
-		// shows one ongoing incident anchored at `since`.
-		incidents := h.incidents
-		if since != 0 {
-			incidents = rollup.MergeOngoing(h.incidents, since, now, st, bad, active)
-		}
-		out.Components = append(out.Components, types.ComponentStatus{
-			Domain: c.Domain, Kind: c.Kind, Label: c.Label, Status: st, Uptime: h.uptime, Since: since,
-			Days: h.days, LastCheck: last, ProbeViews: v, Incidents: incidents,
-		})
-		out.Status = types.Worst(out.Status, st)
+	comps, err := s.rollups(ctx, hist)
+	if err != nil {
+		return nil, err
 	}
-	s.outageMu.Unlock()
-	out.Message = out.Status.Message()
+
+	out := &types.Overall{UpdatedAt: time.Now().Unix(), Probes: probes, Online: online, Components: comps}
+	summarize(out)
 	return out, nil
+}
+
+func summarize(out *types.Overall) {
+	out.Status = types.StatusNone
+	if len(out.Components) > 0 {
+		out.Status = types.StatusOK
+		for _, c := range out.Components {
+			out.Status = types.Worst(out.Status, c.Status)
+		}
+	}
+	out.Message = out.Status.Message()
+}
+
+// displaySnapshot ages out saved results during a refresh failure or startup.
+// The current snapshot is immutable and may be in use by other readers.
+func displaySnapshot(out *types.Overall, now int64) *types.Overall {
+	if now-out.UpdatedAt <= int64(tick/time.Second) {
+		return out
+	}
+	aged := *out
+	aged.Components = append([]types.ComponentStatus(nil), out.Components...)
+	for i, c := range aged.Components {
+		st, _, _, _ := rollup.Live(c.ProbeViews, now)
+		if st == types.StatusNone {
+			aged.Components[i].Status = st
+		}
+	}
+	summarize(&aged)
+	return &aged
 }
 
 // computeHistories builds every component's strip and incident walk, and
@@ -331,20 +378,27 @@ func (s *Service) load() {
 		slog.Warn("status cache load", "err", err)
 		return
 	}
-	// Drop components that are no longer monitored.
+	// Drop retired components and restore unresolved outages, including those
+	// with unknown coverage. Older caches recorded severity in Status alone.
 	kept := o.Components[:0]
-	o.Status = types.StatusOK
 	for _, c := range o.Components {
-		if target.Monitored(c.Domain, c.Kind) {
-			kept = append(kept, c)
-			o.Status = types.Worst(o.Status, c.Status)
-			if c.Status != types.StatusOK && c.Since != 0 {
-				s.outageSince[types.ComponentKey{Domain: c.Domain, Kind: c.Kind}] = c.Since
-			}
+		key := types.ComponentKey{Domain: c.Domain, Kind: c.Kind}
+		if !target.Monitored(c.Domain, c.Kind) {
+			continue
 		}
+		severity := c.OutageStatus
+		if !severity.IsIncident() {
+			severity = c.Status
+		}
+		if severity.IsIncident() && c.Since != 0 {
+			s.outages[key] = outage{since: c.Since, status: severity}
+			c.OutageStatus = severity
+		}
+		c.Status, _, _, _ = rollup.Live(c.ProbeViews, time.Now().Unix())
+		kept = append(kept, c)
 	}
 	o.Components = kept
-	o.Message = o.Status.Message()
+	summarize(&o)
 	s.current.Store(&snapshot{overall: &o, at: time.Now().Add(-staleAfter - time.Second)})
 	for _, f := range s.onUpdate {
 		f(&o)

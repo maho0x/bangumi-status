@@ -4,13 +4,15 @@
 # NOTE: /etc/bangumi-status/aggregator.env is managed manually on the host;
 # this script only updates the binary and the systemd unit.
 #
-# By default the aggregator runs on THIS machine, so deployment is local:
-# swap the binary + unit file and restart the systemd service in place.
-# To target a remote host instead, set AGGREGATOR_HOST=user@host (SSH/SCP).
+# By default it deploys over SSH/SCP to the production host (root@54.38.37.34,
+# port 15000; nginx there terminates TLS and proxies to 127.0.0.1:18361).
+# Set AGGREGATOR_SSH_KEY if the key isn't in your agent/ssh config.
+# AGGREGATOR_HOST=local deploys onto THIS machine instead — never run two
+# aggregators at once: both would send every Telegram/QQ alert.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-AGGREGATOR_HOST="${AGGREGATOR_HOST:-local}"
+AGGREGATOR_HOST="${AGGREGATOR_HOST:-root@54.38.37.34}"
 AGGREGATOR_SSH_PORT="${AGGREGATOR_SSH_PORT:-15000}"
 AGGREGATOR_SSH_KEY="${AGGREGATOR_SSH_KEY:-}"
 
@@ -31,7 +33,7 @@ sleep 2
 systemctl --no-pager status bangumi-aggregator.service | head -10
 echo
 echo ">> local health:"
-curl -sf http://172.17.0.1:18361/api/health | head -c 300; echo
+curl -sf http://127.0.0.1:18361/api/health | head -c 300; echo
 REMOTE
 
 if [[ "$AGGREGATOR_HOST" == "local" || "$AGGREGATOR_HOST" == "localhost" ]]; then

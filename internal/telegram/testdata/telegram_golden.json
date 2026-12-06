@@ -34,11 +34,11 @@
   "sendMessage\nBangumi 活了！\n开始于 T\n恢复于 T\n\u003cb\u003ebgm.tv\u003c/b\u003e 恢复正常，这次大概炸了 \u003cb\u003eDUR\u003c/b\u003e。\n#活了"
  ],
  "summary": [
-  "sendMessage\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（2 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [ OK ] 100%  \napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
+  "sendMessage\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（3 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [WARN] 88.00%\napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
   "pinChatMessage message_id=101",
-  "editMessageText message_id=101\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n✅ \u003cb\u003e全部系统正常\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [ OK ] 100%  \nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [ OK ] 100%  \napi.bgm.tv    [ OK ] 100%  \n\u003c/code\u003e\n📡 0/0 探针  ·  🕐 DATE T UTC",
-  "editMessageText message_id=101\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（2 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [ OK ] 100%  \napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
-  "sendMessage\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（2 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [ OK ] 100%  \napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
+  "editMessageText message_id=101\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n⚪ \u003cb\u003e部分服务缺少近期探针数据\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [ —  ]   —   \nbangumi.tv    [ —  ]   —   \nnext.bgm.tv   [ —  ]   —   \napi.bgm.tv    [ —  ]   —   \n\u003c/code\u003e\n📡 0/0 探针  ·  🕐 DATE T UTC",
+  "editMessageText message_id=101\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（3 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [WARN] 88.00%\napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
+  "sendMessage\n📊 \u003cb\u003eBangumi Status\u003c/b\u003e\n🔴 \u003cb\u003e服务中断（3 个）\u003c/b\u003e\n\n\u003ccode\u003ebgm.tv        [DOWN] 97.12%\nbangumi.tv    [ OK ] 100%  \nnext.bgm.tv   [WARN] 88.00%\napi.bgm.tv    [WARN]   —   \n\u003c/code\u003e\n📡 2/3 探针  ·  🕐 DATE T UTC",
   "pinChatMessage message_id=102"
  ]
 }

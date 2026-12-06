@@ -65,13 +65,13 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		if res.Region == "" {
 			res.Region = p.Region
 		}
-		switch {
-		case !res.Valid():
-		// Stale reports from old probe binaries or retired targets.
-		case !target.Monitored(res.Domain, res.Kind):
-		// A missing marker means this probe's cookie expired, not an outage.
-		case res.Kind == types.KindAuth && res.Err == "marker missing":
-		default:
+		if res.Valid() && target.Monitored(res.Domain, res.Kind) {
+			// The homepage responded without confirming authentication.
+			// Keep the sample for coverage and diagnosis without letting it vote
+			// for either recovery or an outage.
+			if res.Kind == types.KindAuth && res.Status == types.StatusDegraded && res.Err == "marker missing" {
+				res.Status = types.StatusNone
+			}
 			kept = append(kept, res)
 		}
 	}

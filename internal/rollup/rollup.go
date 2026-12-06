@@ -30,8 +30,8 @@ type vote struct {
 }
 
 // decide applies the staleness gate and the quorum rule. It returns the
-// escalated status, the active probe count and how many of those are non-ok.
-func decide(votes []vote, now int64) (status types.Status, active, bad int) {
+// measured status and counts for active, failing and healthy probes.
+func decide(votes []vote, now int64) (status types.Status, active, bad, ok int) {
 	var down int
 	for _, v := range votes {
 		if now-v.ts > StaleAfter {
@@ -39,6 +39,8 @@ func decide(votes []vote, now int64) (status types.Status, active, bad int) {
 		}
 		active++
 		switch v.status {
+		case types.StatusOK:
+			ok++
 		case types.StatusDegraded:
 			bad++
 		case types.StatusDown:
@@ -46,19 +48,24 @@ func decide(votes []vote, now int64) (status types.Status, active, bad int) {
 			down++
 		}
 	}
-	q := Quorum(active)
+	// Missing authentication evidence is an abstention for diagnosing an
+	// outage. It still counts against the coverage needed to confirm health.
+	incidentQuorum := Quorum(ok + bad)
 	switch {
-	case down >= q:
-		return types.StatusDown, active, bad
-	case bad >= q:
-		return types.StatusDegraded, active, bad
+	case down >= incidentQuorum:
+		return types.StatusDown, active, bad, ok
+	case bad >= incidentQuorum:
+		return types.StatusDegraded, active, bad, ok
+	case ok >= Quorum(active):
+		return types.StatusOK, active, bad, ok
+	default:
+		return types.StatusNone, active, bad, ok
 	}
-	return types.StatusOK, active, bad
 }
 
 // Live computes the current status from each probe's latest view, plus the
 // newest observation time and the active / non-ok probe counts.
-func Live(views []types.ProbeView) (status types.Status, last int64, active, bad int) {
+func Live(views []types.ProbeView, now int64) (status types.Status, last int64, active, bad int) {
 	votes := make([]vote, 0, len(views))
 	for _, v := range views {
 		if v.Region == ExcludedRegion {
@@ -67,13 +74,13 @@ func Live(views []types.ProbeView) (status types.Status, last int64, active, bad
 		last = max(last, v.TS)
 		votes = append(votes, vote{v.Status, v.TS})
 	}
-	status, active, bad = decide(votes, time.Now().Unix())
+	status, active, bad, _ = decide(votes, now)
 	return status, last, active, bad
 }
 
-// Walker replays raw observations in time order and emits contiguous non-ok
-// windows. After every event it re-decides the status from each probe's most
-// recent observation, exactly as Live would have at that instant.
+// Walker replays observations in time order. A gap with no healthy observations
+// leaves an open outage pending. Its end stays at the last confirmed outage
+// observation until probes re-establish an outage quorum.
 type Walker struct {
 	probes map[string]vote
 	cur    *types.Incident
@@ -90,9 +97,11 @@ func (w *Walker) Add(ts int64, probe string, status types.Status) {
 	for _, v := range w.probes {
 		votes = append(votes, v)
 	}
-	rolled, active, bad := decide(votes, ts)
-	if rolled == types.StatusOK {
-		w.close()
+	rolled, active, bad, healthy := decide(votes, ts)
+	if !rolled.IsIncident() {
+		if healthy > 0 {
+			w.close()
+		}
 		return
 	}
 	if w.cur == nil {
@@ -132,7 +141,7 @@ func Duration(start, end int64) int {
 // ongoing incident that starts at `since` and stays open to `now` — consistent
 // with the banner's "已持续" duration. Resolved windows are kept untouched; any
 // walk window overlapping the current outage is absorbed into the synthetic
-// ongoing one, carrying its peak counts and worst severity. liveBad/liveTotal
+// ongoing one, carrying its earlier start, peak counts and worst severity. liveBad/liveTotal
 // seed the peak from the current instant so a just-started outage still shows
 // sensible figures before the walk catches up. Returns oldest first.
 func MergeOngoing(walk []types.Incident, since, now int64, status types.Status, liveBad, liveTotal int) []types.Incident {
@@ -143,12 +152,13 @@ func MergeOngoing(walk []types.Incident, since, now int64, status types.Status, 
 			out = append(out, inc) // resolved before the current outage began
 			continue
 		}
+		ongoing.StartTS = min(ongoing.StartTS, inc.StartTS)
 		ongoing.Status = types.Worst(ongoing.Status, inc.Status)
 		if inc.PeakDown > ongoing.PeakDown {
 			ongoing.PeakDown, ongoing.PeakTotal = inc.PeakDown, inc.PeakTotal
 		}
 	}
-	ongoing.DurationS = Duration(since, now)
+	ongoing.DurationS = Duration(ongoing.StartTS, now)
 	return append(out, ongoing)
 }
 

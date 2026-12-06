@@ -81,8 +81,9 @@ type recovery struct {
 }
 
 type pending struct {
-	Status types.Status
-	Count  int
+	Status    types.Status
+	Count     int
+	LastCheck int64
 }
 
 // Telegram posts transition events and maintains a pinned summary. A nil or
@@ -117,6 +118,12 @@ func New(token, chatID string, db ConfigStore) *Telegram {
 
 func (t *Telegram) Enabled() bool { return t != nil && t.api.token != "" && t.api.chatID != "" }
 
+// SendNotice sends plain text to this instance's chat, without touching the
+// incident state machine, summary, or daily report.
+func (t *Telegram) SendNotice(text string) bool {
+	return t.Enabled() && t.api.send(html.EscapeString(text), 0) != 0
+}
+
 type outageAction struct {
 	comp types.ComponentStatus
 	// separate: a degraded outage escalated to down; announce the down state
@@ -139,6 +146,18 @@ func (t *Telegram) Process(comps []types.ComponentStatus) {
 	for _, c := range comps {
 		key := c.Domain + "|" + string(c.Kind)
 		alertable := target.Alertable(c.Domain, c.Kind)
+		if c.Status == types.StatusNone {
+			delete(t.pending, key)
+			if _, seen := t.last[key]; seen {
+				continue
+			}
+			if !c.OutageStatus.IsIncident() {
+				t.last[key] = types.StatusNone
+				continue
+			}
+			// A restart can happen while an active outage has no coverage.
+			c.Status = c.OutageStatus
+		}
 		announced, seen := t.last[key]
 		if !seen {
 			t.last[key] = c.Status
@@ -163,6 +182,10 @@ func (t *Telegram) Process(comps []types.ComponentStatus) {
 		if p.Status != c.Status {
 			p = pending{Status: c.Status}
 		}
+		if c.Status == types.StatusOK && p.Count > 0 && c.LastCheck <= p.LastCheck {
+			continue
+		}
+		p.LastCheck = c.LastCheck
 		p.Count++
 		if p.Count < confirmations {
 			t.pending[key] = p

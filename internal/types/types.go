@@ -13,19 +13,24 @@ type Status string
 
 const (
 	StatusOK       Status = "ok"
+	StatusNone     Status = "none" // insufficient recent, conclusive probe evidence
 	StatusDegraded Status = "degraded"
 	StatusDown     Status = "down"
 )
 
-// Rank orders statuses by severity: ok < degraded < down.
+// Rank orders statuses for display: ok < none < degraded < down.
 func (s Status) Rank() int {
 	switch s {
 	case StatusDown:
-		return 2
+		return 3
 	case StatusDegraded:
+		return 2
+	case StatusNone:
 		return 1
+	case StatusOK:
+		return 0
 	}
-	return 0
+	return -1
 }
 
 // Worst returns the more severe of a and b.
@@ -36,11 +41,15 @@ func Worst(a, b Status) Status {
 	return a
 }
 
+func (s Status) IsIncident() bool { return s == StatusDegraded || s == StatusDown }
+
 // Message is the English headline for an overall status.
 func (s Status) Message() string {
 	switch s {
 	case StatusOK:
 		return "All systems operational"
+	case StatusNone:
+		return "Insufficient recent probe data"
 	case StatusDegraded:
 		return "Some systems experiencing degraded performance"
 	case StatusDown:
@@ -159,16 +168,17 @@ type DayBucket struct {
 }
 
 type ComponentStatus struct {
-	Domain     string      `json:"domain"`
-	Kind       Kind        `json:"kind"`
-	Label      string      `json:"label"`
-	Status     Status      `json:"status"`              // current rolled-up status
-	Uptime     float64     `json:"uptime"`              // 0-100
-	Since      int64       `json:"since,omitempty"`     // unix seconds the current non-ok state began (0 when ok)
-	Days       []DayBucket `json:"days"`                // 30 entries, oldest first
-	LastCheck  int64       `json:"last_check"`          // unix seconds
-	ProbeViews []ProbeView `json:"probe_views"`         // per-probe latest status
-	Incidents  []Incident  `json:"incidents,omitempty"` // recent incident windows (≤14d)
+	Domain       string      `json:"domain"`
+	Kind         Kind        `json:"kind"`
+	Label        string      `json:"label"`
+	Status       Status      `json:"status"`                  // current rolled-up status
+	Uptime       float64     `json:"uptime"`                  // 0-100
+	Since        int64       `json:"since,omitempty"`         // when the last confirmed, unresolved outage began
+	OutageStatus Status      `json:"outage_status,omitempty"` // severity before losing probe coverage
+	Days         []DayBucket `json:"days"`                    // 30 entries, oldest first
+	LastCheck    int64       `json:"last_check"`              // unix seconds
+	ProbeViews   []ProbeView `json:"probe_views"`             // per-probe latest status
+	Incidents    []Incident  `json:"incidents,omitempty"`     // recent incident windows (≤14d)
 }
 
 // Incident is a contiguous window where the rolled-up status was not ok.

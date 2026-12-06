@@ -31,7 +31,7 @@
   .actions { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
 
   /* The wordmark is 1604.621 × 408.937. */
-  .brand { display: block; height: 40px; aspect-ratio: 1604.621 / 408.937; }
+  .brand { display: block; height: 52px; aspect-ratio: 1604.621 / 408.937; }
 
   .pills {
     display: inline-flex;
@@ -84,7 +84,7 @@
 
   @media (max-width: 640px) {
     .page-top { align-items: flex-start; gap: 12px; }
-    .brand { height: 32px; }
+    .brand { height: 38px; }
     .actions { gap: 8px; }
     .pills a { padding: 3px 8px; font-size: 11.5px; }
     .subscribe { width: 32px; padding: 2px; }

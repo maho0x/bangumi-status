@@ -67,15 +67,25 @@ type Outcome struct {
 	OnlineTS    int64 // unix seconds at which OnlineCount was observed
 }
 
-// guestOnly reports whether no Bangumi credential is configured, in which case
-// authenticated targets are skipped entirely.
-func (r *Runner) guestOnly() bool { return r.cfg.Cookie == "" && r.cfg.APIToken == "" }
+// available reports whether this target's expected credential is configured.
+func (r *Runner) available(c target.Credential) bool {
+	switch c {
+	case target.Cookie:
+		return r.cfg.Cookie != ""
+	case target.Bearer:
+		return r.cfg.APIToken != ""
+	case target.BearerOrCookie:
+		return r.cfg.APIToken != "" || r.cfg.Cookie != ""
+	default:
+		return true
+	}
+}
 
 // RunAll checks every target concurrently.
 func (r *Runner) RunAll(ctx context.Context) Outcome {
 	var targets []target.Target
 	for _, t := range target.All {
-		if t.Kind == types.KindAuth && r.guestOnly() {
+		if !r.available(t.Credential) {
 			continue
 		}
 		targets = append(targets, t)
@@ -94,6 +104,30 @@ func (r *Runner) RunAll(ctx context.Context) Outcome {
 			out.OnlineCount, out.OnlineTS = n, results[i].TS
 			break
 		}
+	}
+	return out
+}
+
+// RunMainAuth checks the cookie-authenticated main sites, spacing requests
+// by at least a second. This mode does not report an online-user count.
+func (r *Runner) RunMainAuth(ctx context.Context) Outcome {
+	var out Outcome
+	if !r.available(target.Cookie) {
+		return out
+	}
+	for _, t := range target.All {
+		if t.Kind != types.KindAuth || !t.Alert || t.Credential != target.Cookie {
+			continue
+		}
+		if len(out.Results) > 0 {
+			select {
+			case <-ctx.Done():
+				return out
+			case <-time.After(time.Second):
+			}
+		}
+		res, _ := r.run(ctx, t)
+		out.Results = append(out.Results, res)
 	}
 	return out
 }
@@ -123,8 +157,15 @@ func (r *Runner) run(ctx context.Context, t target.Target) (types.Result, int) {
 	}
 	defer resp.Body.Close()
 	res.HTTPCode = resp.StatusCode
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	_, _ = io.Copy(io.Discard, resp.Body)
+	var body []byte
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		body, err = io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		res.Latency = int(time.Since(start).Milliseconds())
+		if err != nil {
+			res.Status, res.Err = types.StatusDown, trimErr(err.Error())
+			return res, 0
+		}
+	}
 
 	res.Status, res.Err = classify(t, resp, body)
 	if res.Status == types.StatusOK && res.Latency > int(slowAfter.Milliseconds()) {
@@ -171,6 +212,8 @@ func classify(t target.Target, resp *http.Response, body []byte) (types.Status, 
 	switch {
 	case code >= 500:
 		return types.StatusDown, ""
+	case !t.JSON && chobitsDatabaseError(body):
+		return types.StatusDown, "Chobits: cannot connect to MySQL"
 	case t.AuthErrors && (code == http.StatusUnauthorized || code == http.StatusForbidden):
 		return types.StatusDegraded, fmt.Sprintf("auth %d", code)
 	case t.Redirects && (code == http.StatusMovedPermanently || code == http.StatusFound):
@@ -181,6 +224,12 @@ func classify(t target.Target, resp *http.Response, body []byte) (types.Status, 
 		return types.StatusDegraded, "marker missing"
 	}
 	return types.StatusOK, ""
+}
+
+// Bangumi's error template can be served with HTTP 200.
+func chobitsDatabaseError(body []byte) bool {
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "chobits said") && strings.Contains(text, "can not connect to mysql server")
 }
 
 func trimErr(s string) string {

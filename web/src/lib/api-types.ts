@@ -9,9 +9,10 @@ probe protocol, Overall and IncidentHistory are public API responses.
 */
 
 export const StatusOK = "ok";
+export const StatusNone = "none"; // insufficient recent, conclusive probe evidence
 export const StatusDegraded = "degraded";
 export const StatusDown = "down";
-export type Status = typeof StatusOK | typeof StatusDegraded | typeof StatusDown;
+export type Status = typeof StatusOK | typeof StatusNone | typeof StatusDegraded | typeof StatusDown;
 export const KindGuest = "guest";
 export const KindAuth = "auth";
 export type Kind = typeof KindGuest | typeof KindAuth;
@@ -113,7 +114,8 @@ export interface ComponentStatus {
   label: string;
   status: Status; // current rolled-up status
   uptime: number /* float64 */; // 0-100
-  since?: number /* int64 */; // unix seconds the current non-ok state began (0 when ok)
+  since?: number /* int64 */; // when the last confirmed, unresolved outage began
+  outage_status?: Status; // severity before losing probe coverage
   days: DayBucket[]; // 30 entries, oldest first
   last_check: number /* int64 */; // unix seconds
   probe_views: ProbeView[]; // per-probe latest status

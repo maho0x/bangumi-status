@@ -46,18 +46,21 @@ func (s *Store) LatestPerProbe(ctx context.Context, components []types.Component
 WITH requested AS (
   SELECT * FROM unnest($1::text[], $2::text[]) AS r(domain, kind)
 ), latest AS (
-  SELECT c.domain, c.kind, c.probe, MAX(c.ts) AS maxts
+  SELECT DISTINCT ON (c.domain, c.kind, c.probe)
+    c.domain, c.kind, c.probe, c.region, c.status, c.latency_ms, COALESCE(c.http_code,0) AS http_code,
+    c.ts, COALESCE(c.err,'') AS err
   FROM checks c
   JOIN requested r ON r.domain = c.domain AND r.kind = c.kind
-  WHERE c.ts >= $3
-  GROUP BY c.domain, c.kind, c.probe
+  JOIN probes p ON p.name = c.probe
+  WHERE c.ts >= $3 AND c.ts <= $4
+  ORDER BY c.domain, c.kind, c.probe, c.ts DESC,
+    CASE c.status WHEN 'down' THEN 0 WHEN 'degraded' THEN 1 WHEN 'none' THEN 2 ELSE 3 END,
+    c.region, c.latency_ms DESC, c.http_code, c.err
 )
-SELECT c.domain, c.kind, c.probe, c.region, c.status, c.latency_ms, COALESCE(c.http_code,0), c.ts, COALESCE(c.err,'')
-FROM checks c
-JOIN latest m ON c.domain = m.domain AND c.kind = m.kind AND c.probe = m.probe AND c.ts = m.maxts
-JOIN probes p ON p.name = c.probe
-ORDER BY c.domain, c.kind, c.region, c.probe`,
-		domains, kinds, time.Now().Add(-30*time.Minute).Unix())
+SELECT domain, kind, probe, region, status, latency_ms, http_code, ts, err
+FROM latest
+ORDER BY domain, kind, region, probe`,
+		domains, kinds, time.Now().Add(-30*time.Minute).Unix(), time.Now().Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -76,16 +79,20 @@ ORDER BY c.domain, c.kind, c.region, c.probe`,
 // dailyBucketsSQL aggregates checks into CST days using the same per-minute
 // quorum as rollup.Quorum: a minute counts as down (or degraded) when at least
 // GREATEST(2, CEIL(2/3 × checks in that minute)) of its checks agree, and then
-// every check in that minute counts against uptime.
+// every conclusive check in that minute counts against uptime. If uncertain
+// samples leave the minute without a quorum, omit it from measured uptime.
 const dailyBucketsSQL = `
 WITH minute_stats AS (
   SELECT
     ((ts + 28800) / 86400) AS day,
     ((ts + 28800) / 60)    AS minute,
-    COUNT(*)                                                    AS checks_in_min,
+    COUNT(*) FILTER (WHERE status <> 'none')                    AS checks_in_min,
+    COUNT(*) FILTER (WHERE status = 'none')                     AS unknown_in_min,
+    COUNT(*) FILTER (WHERE status = 'ok')                       AS ok_in_min,
     COUNT(*) FILTER (WHERE status = 'down')                     AS down_in_min,
     COUNT(*) FILTER (WHERE status IN ('down','degraded'))       AS bad_in_min,
-    GREATEST(2, CEIL(2.0/3.0 * COUNT(*)))                       AS quorum
+    GREATEST(2, CEIL(2.0/3.0 * COUNT(*) FILTER (WHERE status <> 'none'))) AS quorum,
+    GREATEST(2, CEIL(2.0/3.0 * COUNT(*)))                       AS coverage_quorum
   FROM checks
   WHERE domain = $1 AND kind = $2 AND ts >= $3 AND ts < $4 AND region <> '` + rollup.ExcludedRegion + `'
   GROUP BY 1, 2
@@ -98,6 +105,7 @@ SELECT
   BOOL_OR(down_in_min >= quorum),
   BOOL_OR(bad_in_min >= quorum)
 FROM minute_stats
+WHERE unknown_in_min = 0 OR down_in_min >= quorum OR bad_in_min >= quorum OR ok_in_min >= coverage_quorum
 GROUP BY day`
 
 // DailyBuckets returns the last `days` CST days (oldest first, today included).

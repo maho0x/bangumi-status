@@ -37,7 +37,7 @@ type Target struct {
 	Online bool
 
 	// Aggregator side.
-	Alert bool // announce transitions on Telegram
+	Alert bool // announce transitions on Telegram and QQ
 }
 
 // All is the authoritative, UI-ordered list of monitored components.
@@ -115,7 +115,7 @@ func Label(domain string, kind types.Kind) string {
 	return domain
 }
 
-// Alertable reports whether transitions of (domain, kind) go to Telegram.
+// Alertable reports whether transitions of (domain, kind) go to Telegram and QQ.
 func Alertable(domain string, kind types.Kind) bool {
 	t, ok := Lookup(domain, kind)
 	return ok && t.Alert

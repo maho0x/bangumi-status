@@ -2,6 +2,7 @@
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import ComponentRow from "./ComponentRow.svelte";
+  import { isIncident, statusRank } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import type { ComponentStatus, Status } from "../lib/api-types";
 
@@ -11,12 +12,8 @@
   const hasGuest = $derived(comps.some((c) => c.kind === "guest"));
   // Guest rows fold away when the group also has an authenticated row.
   let showGuest = $state(false);
-  const worst = $derived(comps.reduce<Status>((w, c) => (rank(c.status) > rank(w) ? c.status : w), "ok"));
-  const guestBad = $derived(comps.filter((c) => c.kind === "guest" && c.status !== "ok"));
-
-  function rank(s: Status) {
-    return s === "down" ? 2 : s === "degraded" ? 1 : 0;
-  }
+  const worst = $derived(comps.reduce<Status>((w, c) => (statusRank(c.status) > statusRank(w) ? c.status : w), "ok"));
+  const guestBad = $derived(comps.filter((c) => c.kind === "guest" && isIncident(c.status)));
 </script>
 
 <div class="group">
