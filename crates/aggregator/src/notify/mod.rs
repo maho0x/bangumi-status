@@ -154,7 +154,7 @@ pub fn start(cfg: &Config, store: Store, monitor: Arc<Monitor>, status: Arc<Stat
             if let Some(ws) = cfg.onebot_ws_url.clone() {
                 tokio::spawn(onebot::mentions(
                     ws,
-                    cfg.onebot_token.clone().unwrap_or_default(),
+                    cfg.onebot_ws_token.clone().or_else(|| cfg.onebot_token.clone()).unwrap_or_default(),
                     cfg.onebot_group_id.unwrap_or_default(),
                     notifier.clone(),
                     status.clone(),

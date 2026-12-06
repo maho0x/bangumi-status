@@ -122,6 +122,7 @@ QQ 群通过登录了 QQ 的 [SnowLuma](https://snowluma.github.io/zh/docs/guide
 ONEBOT_HTTP_URL=http://127.0.0.1:13000      # 发送消息、健康检查
 ONEBOT_WS_URL=ws://127.0.0.1:13001          # 监听群消息里的 @（可选）
 ONEBOT_ACCESS_TOKEN=<SnowLuma 的 accessToken>
+# ONEBOT_WS_ACCESS_TOKEN=<WebSocket 服务的 accessToken，和 HTTP 的不同时才需要>
 ONEBOT_GROUP_ID=<普通 QQ 群号>
 # QQ_ALERT_VIA=onebot|none
 ```

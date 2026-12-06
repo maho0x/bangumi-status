@@ -26,6 +26,8 @@ pub struct Config {
     pub onebot_url: Option<String>,
     pub onebot_ws_url: Option<String>,
     pub onebot_token: Option<String>,
+    /// The WebSocket server's token when it differs from the HTTP one.
+    pub onebot_ws_token: Option<String>,
     pub onebot_group_id: Option<i64>,
     pub onebot_admin_chat_id: Option<String>,
 
@@ -104,6 +106,7 @@ impl Config {
             onebot_url: var("ONEBOT_HTTP_URL"),
             onebot_ws_url: var("ONEBOT_WS_URL"),
             onebot_token: var("ONEBOT_ACCESS_TOKEN"),
+            onebot_ws_token: var("ONEBOT_WS_ACCESS_TOKEN"),
             onebot_group_id: None,
             onebot_admin_chat_id: var("ONEBOT_ADMIN_CHAT_ID"),
             admin_chat_id: var("TELEGRAM_ADMIN_CHAT_ID").or_else(|| var("ONEBOT_ADMIN_CHAT_ID")),
