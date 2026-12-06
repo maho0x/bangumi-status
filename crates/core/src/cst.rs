@@ -24,6 +24,22 @@ pub fn date_start(date: Date) -> i64 {
     days * DAY_S - OFFSET_S
 }
 
+/// The calendar date and wall-clock `(hour, minute, second)` of `ts` at a
+/// fixed UTC offset.
+pub fn civil_at(ts: i64, offset_s: i64) -> (Date, u32, u32, u32) {
+    let local = ts + offset_s;
+    let days = local.div_euclid(DAY_S);
+    let secs = local.rem_euclid(DAY_S) as u32;
+    let date =
+        Date::new(1970, 1, 1).expect("valid epoch").checked_add(jiff::Span::new().days(days)).expect("date in range");
+    (date, secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// [`civil_at`] in China Standard Time.
+pub fn civil(ts: i64) -> (Date, u32, u32, u32) {
+    civil_at(ts, OFFSET_S)
+}
+
 /// `YYYY-MM-DD` of the CST day containing `ts`.
 pub fn day_label(ts: i64) -> String {
     date(ts).to_string()
@@ -43,5 +59,7 @@ mod tests {
         assert_eq!(day_start(start - 1), start - DAY_S);
         assert_eq!(day_label(start), "2026-12-06");
         assert_eq!(day_label(start - 1), "2026-12-05");
+        assert_eq!(civil(start + 3723), (Date::new(2026, 12, 6).unwrap(), 1, 2, 3));
+        assert_eq!(civil_at(start, 0), (Date::new(2026, 12, 5).unwrap(), 16, 0, 0));
     }
 }

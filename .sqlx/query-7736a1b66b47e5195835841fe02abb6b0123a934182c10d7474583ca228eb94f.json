@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notify_outbox WHERE created_at < $1 AND state NOT IN ('pending', 'sending')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7736a1b66b47e5195835841fe02abb6b0123a934182c10d7474583ca228eb94f"
+}

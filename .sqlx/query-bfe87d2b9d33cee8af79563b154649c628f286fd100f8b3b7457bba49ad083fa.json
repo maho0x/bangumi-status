@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notify_outbox SET state = $2, error = 'interrupted by a restart' WHERE channel = $1 AND state = 'sending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfe87d2b9d33cee8af79563b154649c628f286fd100f8b3b7457bba49ad083fa"
+}

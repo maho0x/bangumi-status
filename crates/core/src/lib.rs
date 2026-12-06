@@ -13,6 +13,7 @@ pub mod compat;
 pub mod cst;
 pub mod engine;
 pub mod evidence;
+pub mod notify;
 pub mod region;
 pub mod target;
 pub mod uptime;

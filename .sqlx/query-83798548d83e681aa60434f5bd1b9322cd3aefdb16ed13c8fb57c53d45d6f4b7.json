@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, channel, msg, op, reply_msg, reply_ext, text, created_at, state, attempts, next_try,\n                      ref AS \"ref\", error, sent_at\n               FROM notify_outbox WHERE channel = $1 AND state = 'pending' ORDER BY id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "channel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "msg",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "msg"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "op",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "op"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reply_msg",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "reply_msg"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reply_ext",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "reply_ext"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "next_try",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "next_try"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "ref"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "sent_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "sent_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "83798548d83e681aa60434f5bd1b9322cd3aefdb16ed13c8fb57c53d45d6f4b7"
+}

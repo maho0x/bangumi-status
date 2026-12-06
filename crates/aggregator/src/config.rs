@@ -35,6 +35,12 @@ pub struct Config {
     pub onebot_group_id: Option<i64>,
     pub onebot_admin_chat_id: Option<String>,
 
+    /// Private Telegram chat for operational notices (probe credentials,
+    /// OneBot health). `TELEGRAM_ADMIN_CHAT_ID`, else `ONEBOT_ADMIN_CHAT_ID`.
+    pub admin_chat_id: Option<String>,
+    /// Which QQ path posts outage alerts.
+    pub qq_alert_via: QqAlertVia,
+
     /// Render notifications into the outbox but never send them.
     pub notify_dry_run: bool,
 
@@ -60,7 +66,43 @@ pub struct Config {
     pub probe_release_url: Option<String>,
 }
 
+/// `QQ_ALERT_VIA`. The official bot and the OneBot account usually serve the
+/// same group, so by default only one of them announces. As before, the
+/// official bot does when `QQ_GROUP_OPENID` is set; removing it hands alerts
+/// to OneBot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QqAlertVia {
+    #[default]
+    Auto,
+    OneBot,
+    Official,
+    Both,
+    None,
+}
+
 impl Config {
+    /// OneBot can post to a group.
+    pub fn onebot_ready(&self) -> bool {
+        self.onebot_url.is_some() && self.onebot_token.is_some() && self.onebot_group_id.is_some()
+    }
+
+    /// The official QQ bot can post to a group.
+    pub fn qq_official_ready(&self) -> bool {
+        self.qq_app_id.is_some() && self.qq_app_secret.is_some() && self.qq_group_openid.is_some()
+    }
+
+    /// `(official, onebot)`: which QQ paths announce outages.
+    pub fn qq_alert_paths(&self) -> (bool, bool) {
+        let (official, onebot) = (self.qq_official_ready(), self.onebot_ready());
+        match self.qq_alert_via {
+            QqAlertVia::Auto => (official, onebot && !official),
+            QqAlertVia::OneBot => (false, onebot),
+            QqAlertVia::Official => (official, false),
+            QqAlertVia::Both => (official, onebot),
+            QqAlertVia::None => (false, false),
+        }
+    }
+
     pub fn from_env(addr: String, db_dsn: String) -> Result<Self> {
         let token_prefixes =
             parse_token_prefixes(&var("INGEST_SECRETS").unwrap_or_default()).context("parse INGEST_SECRETS")?;
@@ -83,6 +125,15 @@ impl Config {
             onebot_token: var("ONEBOT_ACCESS_TOKEN"),
             onebot_group_id: None,
             onebot_admin_chat_id: var("ONEBOT_ADMIN_CHAT_ID"),
+            admin_chat_id: var("TELEGRAM_ADMIN_CHAT_ID").or_else(|| var("ONEBOT_ADMIN_CHAT_ID")),
+            qq_alert_via: match var("QQ_ALERT_VIA").as_deref() {
+                None => QqAlertVia::Auto,
+                Some("onebot") => QqAlertVia::OneBot,
+                Some("official") => QqAlertVia::Official,
+                Some("both") => QqAlertVia::Both,
+                Some("none") => QqAlertVia::None,
+                Some(other) => bail!("QQ_ALERT_VIA must be onebot, official, both or none, not {other:?}"),
+            },
             notify_dry_run: matches!(var("NOTIFY_DRY_RUN").as_deref(), Some("1" | "true" | "yes")),
             wiki_stats_url: var("WIKI_STATS_URL").unwrap_or_else(|| "https://chii.in/wiki/stats".into()),
             wiki_stats_interval: duration("WIKI_STATS_INTERVAL", Duration::from_secs(3600), Duration::from_secs(300)),
@@ -147,6 +198,16 @@ impl Config {
             if self.onebot_admin_chat_id.is_some() && self.telegram_token.is_none() {
                 bail!("TELEGRAM_BOT_TOKEN is required with ONEBOT_ADMIN_CHAT_ID");
             }
+            if let Some(ws) = &self.onebot_ws_url
+                && !(ws.starts_with("ws://") && ws.len() > 5 && !ws.contains('@') && !ws.contains('?'))
+            {
+                bail!(
+                    "ONEBOT_WS_URL must be a ws:// URL without credentials or query (reach SnowLuma over the SSH tunnel)"
+                );
+            }
+        }
+        if self.admin_chat_id.is_some() && self.telegram_token.is_none() {
+            bail!("TELEGRAM_BOT_TOKEN is required with TELEGRAM_ADMIN_CHAT_ID");
         }
         if self.ingest_secret.is_none() && self.token_prefixes.is_empty() {
             bail!("INGEST_SECRET or INGEST_SECRETS env var is required");
@@ -225,5 +286,26 @@ mod tests {
         assert!(parse_token_prefixes("a:").is_err());
         assert!(parse_token_prefixes("a:x;a:y").is_err());
         assert!(parse_token_prefixes("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn qq_alerts_go_one_way_by_default() {
+        let mut c = Config {
+            qq_app_id: Some("id".into()),
+            qq_app_secret: Some("s".into()),
+            qq_group_openid: Some("g".into()),
+            onebot_url: Some("http://127.0.0.1:13000".into()),
+            onebot_token: Some("t".into()),
+            onebot_group_id: Some(1),
+            ..Config::default()
+        };
+        assert_eq!(c.qq_alert_paths(), (true, false), "official first, as before");
+        c.qq_alert_via = QqAlertVia::Both;
+        assert_eq!(c.qq_alert_paths(), (true, true));
+        c.qq_alert_via = QqAlertVia::Auto;
+        c.qq_group_openid = None;
+        assert_eq!(c.qq_alert_paths(), (false, true), "no group_openid hands alerts to OneBot");
+        c.onebot_group_id = None;
+        assert_eq!(c.qq_alert_paths(), (false, false));
     }
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notify_outbox SET state = 'pending', next_try = $2, error = $3, attempts = attempts + 1 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22b81536b9f0371d35291f838a02052297701df7e7913fcbb71c5c7a8aa44f5f"
+}

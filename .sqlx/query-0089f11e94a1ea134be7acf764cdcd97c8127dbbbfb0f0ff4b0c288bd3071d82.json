@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM notify_outbox WHERE channel = $1 AND msg = $2 AND op = 'edit'\n                              AND id > $3 AND state = 'pending') AS \"x!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "x!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0089f11e94a1ea134be7acf764cdcd97c8127dbbbfb0f0ff4b0c288bd3071d82"
+}

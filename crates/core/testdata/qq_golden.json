@@ -1,0 +1,73 @@
+{
+ "cross-cycle-no-merge": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bangumi．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv、bangumi．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "degraded-silent-recovery": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 有点不对劲\n在 T\n🟡 bangumi．tv 响应异常\n#降级"
+ ],
+ "degraded-then-down-then-recover": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 有点不对劲\n在 T\n🟡 bgm．tv 响应异常\n#降级",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_2\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "disabled": null,
+ "flapping": null,
+ "mixed-group": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n🟡 bangumi．tv 响应异常\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbangumi．tv 恢复正常，这次大概炸了 DUR。\n#活了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "mixed-group-down-recovers-first": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n🟡 bangumi．tv 响应异常\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "non-alertable": null,
+ "reference-rejected": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "restart-restore": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "same-cycle-batch": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n🔴 bangumi．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv、bangumi．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "send-failure": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "staggered-recovery": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n🔴 bangumi．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbangumi．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "token-expiring": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T2] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ],
+ "token-revoked": [
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T1] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T2] msg_type=0\nBangumi 可能Boom了\n在 T\n🔴 bgm．tv 中断\n#炸了",
+  "POST /v2/groups/GROUP/messages [QQBot T2] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了",
+  "token appId=APPID clientSecret=SECRET",
+  "POST /v2/groups/GROUP/messages [QQBot T3] msg_type=0 ref=REFIDX_1\nBangumi 活了！\n开始于 T\n恢复于 T\nbgm．tv 恢复正常，这次大概炸了 DUR。\n#活了"
+ ]
+}

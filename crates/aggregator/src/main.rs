@@ -18,6 +18,8 @@ use bgs_aggregator::{config, now};
 
 /// How long raw checks are kept; incident history outlives them.
 const RETENTION_S: i64 = 35 * 86_400;
+/// How long delivered notifications stay in the outbox.
+const OUTBOX_RETENTION_S: i64 = 90 * 86_400;
 /// Ingest-triggered refreshes closer together than this are coalesced.
 const REFRESH_DEBOUNCE: Duration = Duration::from_secs(2);
 
@@ -62,7 +64,8 @@ async fn run(args: Args) -> Result<()> {
     let monitor = Monitor::start(store.clone(), Params::default(), now).await?;
     let status = StatusService::new(store.clone(), monitor.clone(), cfg.status_cache_path.clone());
     let last_online = store.latest_online().await.unwrap_or(0);
-    let app = App::new(cfg.clone(), store.clone(), monitor.clone(), status.clone(), last_online);
+    let notifier = bgs_aggregator::notify::start(&cfg, store.clone(), monitor.clone(), status.clone())?;
+    let app = App::new(cfg.clone(), store.clone(), monitor.clone(), status.clone(), notifier, last_online);
 
     let shutdown = shutdown_signal();
     tokio::spawn(engine_loop(app.clone()));
@@ -142,6 +145,9 @@ async fn housekeeping(app: Arc<App>) {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(count = n, "retention: dropped partitions"),
                 Err(err) => tracing::error!(%err, "retention"),
+            }
+            if let Err(err) = app.store.purge_outbox(now - OUTBOX_RETENTION_S).await {
+                tracing::error!(%err, "outbox retention");
             }
         }
         n += 1;

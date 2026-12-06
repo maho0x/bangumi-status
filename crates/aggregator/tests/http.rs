@@ -55,7 +55,8 @@ async fn ingest_to_status() {
     };
     let monitor = Monitor::start(store.clone(), Params::default(), now).await.unwrap();
     let status = StatusService::new(store.clone(), monitor.clone(), None);
-    let app = App::new(cfg, store.clone(), monitor.clone(), status.clone(), 0);
+    let notifier = bgs_aggregator::notify::start(&cfg, store.clone(), monitor.clone(), status.clone()).unwrap();
+    let app = App::new(cfg, store.clone(), monitor.clone(), status.clone(), notifier, 0);
     let router = http::router(app).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1))));
 
     // Warming up: no snapshot yet.

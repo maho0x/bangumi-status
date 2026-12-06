@@ -10,6 +10,7 @@ use sqlx::postgres::PgPoolOptions;
 mod checks;
 mod incidents;
 mod kv;
+mod outbox;
 mod probes;
 mod reactions;
 mod series;
@@ -18,6 +19,7 @@ mod wiki;
 
 pub use checks::CheckRow;
 pub use incidents::IncidentRow;
+pub use outbox::{NewMessage, OutboxRow};
 pub use probes::ProbeMeta;
 pub use series::Series;
 

@@ -169,6 +169,11 @@ pub fn monitored(domain: &str, kind: Kind) -> bool {
     lookup(domain, kind).is_some()
 }
 
+/// Position in [`ALL`], the page's order; unknown components sort last.
+pub fn position(domain: &str, kind: Kind) -> usize {
+    ALL.iter().position(|t| t.domain == domain && t.kind == kind).unwrap_or(usize::MAX)
+}
+
 /// Whether transitions of `(domain, kind)` are announced in chats.
 pub fn alertable(domain: &str, kind: Kind) -> bool {
     lookup(domain, kind).is_some_and(|t| t.alert)

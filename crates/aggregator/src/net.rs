@@ -28,3 +28,19 @@ pub fn http_client(user_agent: &str, follow_redirects: bool) -> anyhow::Result<r
         .pool_idle_timeout(Duration::from_secs(90))
         .build()?)
 }
+
+/// A transport error, with its causes but without its URL: Telegram puts the
+/// bot token in the path, and OneBot endpoints are private.
+pub fn describe(err: reqwest::Error) -> String {
+    let err = err.without_url();
+    let mut parts = vec![err.to_string()];
+    let mut src = std::error::Error::source(&err);
+    while let Some(e) = src {
+        let s = e.to_string();
+        if !parts.iter().any(|p| p.contains(&s)) {
+            parts.push(s);
+        }
+        src = e.source();
+    }
+    parts.join(": ")
+}

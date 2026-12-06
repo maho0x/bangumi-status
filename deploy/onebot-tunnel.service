@@ -1,12 +1,12 @@
 [Unit]
-Description=Private SSH tunnel to SnowLuma OneBot
+Description=Private SSH tunnel to SnowLuma OneBot (HTTP API on 13000, event WebSocket on 13001)
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/ssh -NT -p 15000 -i /etc/bangumi-status/snowluma.key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/bangumi-status/snowluma.known_hosts -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=15 -L 127.0.0.1:13000:127.0.0.1:13000 root@217.142.231.139
+ExecStart=/usr/bin/ssh -NT -p 15000 -i /etc/bangumi-status/snowluma.key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/bangumi-status/snowluma.known_hosts -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=15 -L 127.0.0.1:13000:127.0.0.1:13000 -L 127.0.0.1:13001:127.0.0.1:13001 root@217.142.231.139
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ref AS \"ref!\" FROM notify_outbox WHERE channel = $1 AND msg = $2 AND ref IS NOT NULL\n               ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ref!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_outbox",
+            "name": "ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d7a9102939ebb5ddaf1aa2b55e744c9718827a4097f81742bc52a9d7f6602e6f"
+}

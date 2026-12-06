@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notify_outbox SET state = $2, ref = COALESCE($3, ref), error = $4, sent_at = $5 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9811194a22de6dd9ee766a69ad3aa0d0824ea88d00a749afa69476520eb39739"
+}
