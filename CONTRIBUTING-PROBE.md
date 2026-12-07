@@ -8,7 +8,7 @@ Extra vantage points make the quorum more reliable and surface regional outages 
 
 ## 上手 / Quick Start
 
-1. 打开 **https://bgm-status.ry.mk/console**，用 Bangumi 账号登录，选服务器所在的地区，点「新建探针」。名称可以留空，会自动取 `<你的前缀>-jp-1` 这样的名字。
+1. 打开 **https://bgm-status.ry.mk/console** ，用 Bangumi 账号登录，选服务器所在的地区，点「新建探针」。名称可以留空，会自动取 `<你的前缀>-jp-1` 这样的名字。
 2. **填上登录凭据**：在同一个浏览器里登录 https://bangumi.tv ，把 Cookie 粘贴到控制台（怎么复制见下文）。User-Agent 控制台会自动填好。
 3. 复制控制台拼好的命令，在服务器上以 root 运行（Linux amd64 / arm64）：
 
