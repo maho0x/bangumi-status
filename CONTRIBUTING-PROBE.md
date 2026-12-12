@@ -84,7 +84,7 @@ sudo systemctl daemon-reload
 
 ## 旧版探针和令牌 / Legacy Probes
 
-以前由维护者手工分发的 `INGEST_SECRET` 令牌和旧版 Go 探针（v1 协议）继续有效，但它们需要显式设置 `PROBE_ID` 和 `REGION`。在旧探针的服务器上运行一次 `curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo bash`，就能原地换成新探针并保留全部设置，之后自动更新。新的错误页识别和凭证健康检查只对新探针生效。维护者也可以把旧探针转到你的运营者账号下，你在控制台「重新签发」后，用 `PROBE_TOKEN=bgsp_...` 再运行一次安装命令，就换成了专属令牌（OAuth 授权只下发给使用专属令牌的探针）。
+以前由维护者手工分发的 `INGEST_SECRET` 令牌和旧版 Go 探针（v1 协议）继续有效，但它们需要显式设置 `PROBE_ID` 和 `REGION`。在旧探针的服务器上运行一次 `curl -fsSL https://bgm-status.ry.mk/install-probe.sh | sudo bash`，就能原地换成新探针并保留全部设置，之后自动更新。新的错误页识别和凭证健康检查只对新探针生效。维护者也可以把旧探针转到你的运营者账号下，你在控制台「重新签发」后，在原来的服务器上运行它给出的命令，就换成了专属令牌（OAuth 授权只下发给使用专属令牌的探针）。原来的 Cookie 和 UA 会保留；如果旧的 `BGM_API_TOKEN` 已被 Bangumi 拒绝，勾选「清除」，API 检测就改用你的授权。换上之前，旧进程仍用共享密钥上报，控制台会显示出来。
 
 ## 安全 / Security
 

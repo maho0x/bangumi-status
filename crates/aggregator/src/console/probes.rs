@@ -3,6 +3,7 @@
 use bgs_core::engine::Standing;
 use bgs_core::region;
 use bgs_proto::console::{ConsoleProbe, IssuedToken, ProbeIssue};
+use bgs_proto::v2::Credential;
 use bgs_proto::{DEFAULT_AGG_URL, PROBE_TOKEN_PREFIX};
 
 use crate::auth::hash_token;
@@ -175,16 +176,30 @@ pub async fn retire(app: &App, op: &OperatorRow, name: &str) -> Result<String, E
     Ok(p.name)
 }
 
+fn credential_name(c: Credential) -> &'static str {
+    match c {
+        Credential::None => "none",
+        Credential::Cookie => "cookie",
+        Credential::Bearer => "bearer",
+        Credential::BearerOrCookie => "bearer_or_cookie",
+    }
+}
+
 pub fn to_console(app: &App, p: ProbeRow, now: i64) -> ConsoleProbe {
     let agreement = app.console.agreement(&p.name);
     let signed_in = app.monitor.signed_in(&p.name, now, ONLINE_WITHIN);
+    let token_seen = app.console.token_seen(&p.name);
     ConsoleProbe {
         online: p.last_seen > 0 && now - p.last_seen < ONLINE_WITHIN,
         issues: app
             .monitor
             .probe_issues(&p.name)
             .into_iter()
-            .map(|(component, reason)| ProbeIssue { component, reason: reason.into() })
+            .map(|(component, reason, credential)| ProbeIssue {
+                component,
+                reason: reason.into(),
+                credential: credential_name(credential).into(),
+            })
             .collect(),
         agreement: agreement.map(|a| a.1),
         agreement_checks: agreement.map_or(0, |a| a.0),
@@ -198,6 +213,7 @@ pub fn to_console(app: &App, p: ProbeRow, now: i64) -> ConsoleProbe {
         pending_owner: p.pending_owner_bgm_id,
         has_token: p.has_token,
         signed_in,
+        token_seen,
     }
 }
 

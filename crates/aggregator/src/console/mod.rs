@@ -42,6 +42,8 @@ pub struct Console {
     pub sealer: Option<seal::Sealer>,
     /// Per probe: `(checks, share agreeing)` over the last day.
     agreement: RwLock<HashMap<String, (i64, f64)>>,
+    /// Per probe: when it last reported with its own console token.
+    token_seen: RwLock<HashMap<String, i64>>,
     /// Set once the Telegram bot is polling.
     pub bot_username: OnceLock<String>,
     secure_cookies: bool,
@@ -62,6 +64,7 @@ impl Console {
             oauth,
             sealer: cfg.app_secret_key.as_ref().map(seal::Sealer::new),
             agreement: RwLock::default(),
+            token_seen: RwLock::default(),
             bot_username: OnceLock::new(),
             secure_cookies: cfg.public_url.starts_with("https://"),
         }
@@ -69,6 +72,14 @@ impl Console {
 
     pub fn agreement(&self, probe: &str) -> Option<(i64, f64)> {
         self.agreement.read().expect("agreement lock").get(probe).copied()
+    }
+
+    pub fn saw_token(&self, probe: &str, now: i64) {
+        self.token_seen.write().expect("token_seen lock").insert(probe.to_string(), now);
+    }
+
+    pub fn token_seen(&self, probe: &str) -> i64 {
+        self.token_seen.read().expect("token_seen lock").get(probe).copied().unwrap_or(0)
     }
 
     pub fn set_agreement(&self, m: HashMap<String, (i64, f64)>) {

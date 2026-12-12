@@ -234,6 +234,9 @@ async fn accept(
     now: i64,
 ) -> anyhow::Result<()> {
     app.store.insert_checks(&rows).await?;
+    if let Grant::Probe(own) = grant {
+        app.console.saw_token(own, now);
+    }
     let first_standing = if grant.is_legacy() { Standing::Active } else { Standing::Probation };
     if let Err(err) = app.store.upsert_probe(probe, region, now, meta, first_standing).await {
         tracing::warn!(probe, %err, "upsert probe");

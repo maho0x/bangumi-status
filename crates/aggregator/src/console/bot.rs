@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bgs_core::notify::format::{html_escape, moment};
+use bgs_proto::console::{ConsoleProbe, IssuedToken};
 use serde_json::{Value, json};
 
 use super::probes;
@@ -105,7 +106,7 @@ fn help(app: &App) -> String {
          绑定后可用：\n\
          /probes — 我的探针\n\
          /new 地区 — 新建探针，例如 <code>/new jp</code>（名称自动取 jp-1；也可以 <code>/new tokyo jp</code>）\n\
-         /rotate 名称 — 重新签发令牌（旧令牌立即失效）\n\
+         /rotate 名称 — 重新签发令牌（旧令牌立即失效）；也用来给旧探针换上专属令牌\n\
          /remove 名称 — 停用探针\n\
          /mute、/unmute — 暂停、恢复通知\n\
          /unlink — 解除绑定",
@@ -167,7 +168,14 @@ async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&st
         ("new", [region]) => issued("已创建探针", &probes::create(app, op, "", region).await?),
         ("new", [suffix, region]) => issued("已创建探针", &probes::create(app, op, suffix, region).await?),
         ("new", _) => return usage("/new 地区 或 /new 名称 地区，例如 /new jp、/new tokyo jp"),
-        ("rotate", [name]) => issued("已重新签发令牌，旧令牌已失效。探针", &probes::rotate(app, op, name).await?),
+        ("rotate", [name]) => {
+            let before = probes::to_console(app, probes::owned(app, op, name).await?, now());
+            let t = probes::rotate(app, op, name).await?;
+            let shared = op.share_oauth
+                && app.console.sealer.is_some()
+                && app.store.oauth(op.id).await?.is_some_and(|t| t.expires_at > now());
+            rotated(&before, &t, shared)
+        }
         ("rotate", _) => return usage("/rotate 名称"),
         ("remove", [name]) => {
             let name = probes::retire(app, op, name).await?;
@@ -195,7 +203,7 @@ async fn command(app: &App, op: &OperatorRow, chat: &str, cmd: &str, args: &[&st
 const COOKIE_HOLE: &str = "<Cookie>";
 const UA_HOLE: &str = "<浏览器 UA>";
 
-fn issued(what: &str, t: &bgs_proto::console::IssuedToken) -> String {
+fn issued(what: &str, t: &IssuedToken) -> String {
     // Signed-in checks come first: the alerting components are the main
     // sites' signed-in pages, and only a probe with a cookie checks them.
     let creds = format!("BGM_COOKIE='{COOKIE_HOLE}' BGM_USER_AGENT='{UA_HOLE}'");
@@ -221,6 +229,47 @@ fn issued(what: &str, t: &bgs_proto::console::IssuedToken) -> String {
         html_escape(&install),
         html_escape(&docker)
     )
+}
+
+/// A reissued token for a probe that is already set up: the installer keeps
+/// everything else on that server, so the plain command is the one to run.
+fn rotated(before: &ConsoleProbe, t: &IssuedToken, oauth_shared: bool) -> String {
+    let had_cookie = before.online && before.signed_in;
+    // A personal API token Bangumi refuses: drop it, the shared grant takes over.
+    let clear_api = oauth_shared && before.issues.iter().any(|i| i.reason == "credential" && i.credential != "cookie");
+    let install = match (clear_api, t.install.strip_suffix(" bash")) {
+        (true, Some(head)) => format!("{head} BGM_API_TOKEN= bash"),
+        _ => t.install.clone(),
+    };
+    let mut out = format!(
+        "已重新签发 <code>{}</code> 的令牌。令牌只显示这一次，请妥善保存（也可以删掉这条消息）。\n",
+        html_escape(&t.probe)
+    );
+    out += if before.standing == "disabled" {
+        "探针已重新启用，先进入试用期；换上新令牌后恢复上报。\n\n"
+    } else if before.has_token {
+        "旧令牌已失效，探针换上新令牌才能继续上报。\n\n"
+    } else {
+        "它原来用的共享密钥暂时仍然有效；换上新令牌后，它才能用你的 Bangumi 授权做 API 检测，并自动更新。\n\n"
+    };
+    out += &format!(
+        "在这个探针原来的服务器上运行（已是 root 可去掉 sudo），Cookie、UA 等其他设置都会保留：\n<pre>{}</pre>\n",
+        html_escape(&install)
+    );
+    if clear_api {
+        out += "命令里的 <code>BGM_API_TOKEN=</code> 会清掉服务器上被 Bangumi 拒绝的个人 API 令牌，API 检测改用你的 Bangumi 授权。\n";
+    }
+    if !had_cookie {
+        out += &format!(
+            "这个探针还没有检测登录状态：在 <code>bash</code> 前加上 <code>{}</code>（换成你自己的），或者在控制台点「加登录凭据」。\n",
+            html_escape(&format!("BGM_COOKIE='{COOKIE_HOLE}' BGM_USER_AGENT='{UA_HOLE}'"))
+        );
+    }
+    out += &format!(
+        "用 Docker 的话，删掉旧容器后用新令牌重新运行，原来的其他 <code>-e</code> 参数（Cookie、UA 等）要照旧带上：\n<pre>{}</pre>",
+        html_escape(&t.docker)
+    );
+    out
 }
 
 async fn list(app: &App, op: &OperatorRow) -> Result<String, probes::Error> {
@@ -273,5 +322,32 @@ mod tests {
         assert_eq!(parse("/Probes@bgm_status_bot"), Some(("probes".into(), vec![])));
         assert_eq!(parse("hello"), None);
         assert_eq!(parse("   "), None);
+    }
+
+    #[test]
+    fn rotation_keeps_the_servers_settings() {
+        use bgs_proto::console::{ConsoleProbe, IssuedToken, ProbeIssue};
+        let t = IssuedToken {
+            probe: "bob-hk".into(),
+            region: "hk".into(),
+            token: "bgsp_x".into(),
+            install: "curl -fsSL https://x/install-probe.sh | sudo PROBE_TOKEN=bgsp_x bash".into(),
+            env: "PROBE_TOKEN=bgsp_x\n".into(),
+            docker: "docker run -d -e PROBE_TOKEN=bgsp_x img".into(),
+            issued_at: 1,
+        };
+        let api_refused =
+            ProbeIssue { component: "api".into(), reason: "credential".into(), credential: "bearer".into() };
+        // A legacy probe with a cookie and a refused API token, operator sharing OAuth.
+        let legacy = ConsoleProbe { online: true, signed_in: true, issues: vec![api_refused], ..Default::default() };
+        let m = super::rotated(&legacy, &t, true);
+        assert!(m.contains("PROBE_TOKEN=bgsp_x BGM_API_TOKEN= bash"), "{m}");
+        assert!(m.contains("共享密钥暂时仍然有效") && !m.contains("&lt;Cookie&gt;"), "{m}");
+        // Without a shared grant the API token stays.
+        assert!(!super::rotated(&legacy, &t, false).contains("BGM_API_TOKEN="));
+        // A token probe without a cookie is pointed at the credentials.
+        let guest = ConsoleProbe { online: true, has_token: true, ..Default::default() };
+        let m = super::rotated(&guest, &t, true);
+        assert!(m.contains("旧令牌已失效") && m.contains("&lt;Cookie&gt;") && !m.contains("BGM_API_TOKEN="), "{m}");
     }
 }

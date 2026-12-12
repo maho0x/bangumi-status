@@ -80,15 +80,35 @@
     ev.preventDefault();
     act(async () => {
       // An empty name gets the first free <region>-<n>.
-      issued = await api<IssuedToken>("POST", "/api/console/probes", { suffix: suffix.trim(), region: region.trim() });
+      const t = await api<IssuedToken>("POST", "/api/console/probes", { suffix: suffix.trim(), region: region.trim() });
+      resetCard();
+      issued = t;
       suffix = "";
       region = "";
     });
   };
-  const rotate = (name: string) => {
-    if (!confirm(`重新签发 ${name} 的令牌？旧令牌会立即失效，探针需要换上新令牌。`)) return;
+  const rotate = (p: ConsoleProbe) => {
+    const retired = p.standing === "disabled";
+    // A probe without a token of its own reports with a legacy shared secret,
+    // which stays valid: issuing a token moves it over, nothing is cut off.
+    const legacy = !p.has_token && !retired;
+    const ask = retired
+      ? `重新启用 ${p.name}？会签发新令牌，探针先进入试用期。`
+      : legacy
+        ? `给 ${p.name} 签发专属令牌？它原来用的共享密钥暂时仍然有效；换上新令牌后，它会用你的 Bangumi 授权做 API 检测，并能自动更新。`
+        : `重新签发 ${p.name} 的令牌？旧令牌会立即失效，探针需要换上新令牌。`;
+    if (!confirm(ask)) return;
+    const before: Rotation = {
+      signedIn: p.online && p.signed_in,
+      legacy,
+      apiRefused: p.issues.some((i) => i.reason === "credential" && i.credential !== "cookie"),
+    };
     act(async () => {
-      issued = await api<IssuedToken>("POST", `/api/console/probes/${encodeURIComponent(name)}/rotate`);
+      const t = await api<IssuedToken>("POST", `/api/console/probes/${encodeURIComponent(p.name)}/rotate`);
+      resetCard();
+      rotation = before;
+      clearApiToken = before.apiRefused && oauthShared;
+      issued = t;
     });
   };
   const retire = (name: string) => {
@@ -118,6 +138,14 @@
   let cookie = $state("");
   let userAgent = $state(typeof navigator === "undefined" ? "" : navigator.userAgent);
   let guestOnly = $state(false);
+  /** Set while the card shows a reissued token: the probe as it was before. */
+  type Rotation = { signedIn: boolean; legacy: boolean; apiRefused: boolean };
+  let rotation = $state<Rotation | null>(null);
+  /** On a reissue, the operator chose to replace the cookie the server keeps. */
+  let changeCookie = $state(false);
+  /** Add `BGM_API_TOKEN=` so the installer drops the server's personal token. */
+  let clearApiToken = $state(false);
+  const oauthShared = $derived(!!me && me.operator.share_oauth && me.oauth_stored);
   /** The existing probe whose "add credentials" card is open. */
   let credsFor = $state<string | null>(null);
 
@@ -131,21 +159,30 @@
   const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   const credsEnv = $derived(`BGM_COOKIE=${shq(cookieValue)} BGM_USER_AGENT=${shq(uaValue)}`);
   const credsDocker = $derived(`-e ${shq(`BGM_COOKIE=${cookieValue}`)} -e ${shq(`BGM_USER_AGENT=${uaValue}`)}`);
+  // Rerunning the installer on the probe's server keeps its cookie and UA.
+  const keepsCookie = $derived(!!rotation?.signedIn && !changeCookie);
+  const showCommand = $derived(hasCreds || guestOnly || keepsCookie);
   const commands = $derived.by(() => {
     if (!issued) return null;
-    if (!hasCreds) return { install: issued.install, docker: issued.docker, env: issued.env };
+    const extra = [hasCreds ? credsEnv : "", clearApiToken ? "BGM_API_TOKEN=" : ""].filter(Boolean).join(" ");
     return {
-      install: issued.install.replace(/ bash$/, ` ${credsEnv} bash`),
-      docker: issued.docker.replace(/ (\S+)$/, ` ${credsDocker} $1`),
-      env: `${issued.env}BGM_COOKIE=${cookieValue}\nBGM_USER_AGENT=${uaValue}\n`,
+      install: extra ? issued.install.replace(/ bash$/, ` ${extra} bash`) : issued.install,
+      docker: hasCreds ? issued.docker.replace(/ (\S+)$/, ` ${credsDocker} $1`) : issued.docker,
+      env: hasCreds ? `${issued.env}BGM_COOKIE=${cookieValue}\nBGM_USER_AGENT=${uaValue}\n` : issued.env,
     };
   });
   const rerun = $derived(`curl -fsSL ${me?.agg_url ?? ""}/install-probe.sh | sudo ${credsEnv} bash`);
 
-  function closeIssued() {
-    issued = null;
+  function resetCard() {
     cookie = "";
     guestOnly = false;
+    rotation = null;
+    changeCookie = false;
+    clearApiToken = false;
+  }
+  function closeIssued() {
+    issued = null;
+    resetCard();
   }
   function openCreds(name: string) {
     credsFor = name;
@@ -159,13 +196,19 @@
 
   const issuedProbe = $derived(issued ? probes.find((x) => x.name === issued!.probe) : undefined);
   // Whether the probe behind the token on screen has reported with it yet.
-  const issuedOnline = $derived(!!issued && !!issuedProbe && issuedProbe.last_seen >= issued.issued_at);
+  // last_seen is not enough: a legacy shared secret keeps working for it.
+  const onNewToken = $derived(!!issued && !!issuedProbe && issuedProbe.token_seen >= issued.issued_at);
+  const oldStillReporting = $derived(
+    !!issued && !!rotation?.legacy && !onNewToken && !!issuedProbe && issuedProbe.last_seen >= issued.issued_at,
+  );
+  const apiStillRefused = $derived(!!issuedProbe?.issues.some((i) => i.reason === "credential" && i.credential !== "cookie"));
+  const issuedDone = $derived(
+    onNewToken && (!!issuedProbe?.signed_in || guestOnly) && !(rotation?.apiRefused && apiStillRefused),
+  );
   const credsProbe = $derived(credsFor ? probes.find((x) => x.name === credsFor) : undefined);
   // Poll while a card waits for a probe: the first report, or the first
   // signed-in one (up to 10 min).
-  const waiting = $derived(
-    (!!issued && !(issuedOnline && (issuedProbe?.signed_in || guestOnly))) || (!!credsProbe && !credsProbe.signed_in),
-  );
+  const waiting = $derived((!!issued && !issuedDone) || (!!credsProbe && !credsProbe.signed_in));
   $effect(() => {
     if (!waiting) return;
     const until = Date.now() + 10 * 60_000;
@@ -330,24 +373,58 @@
     {#if issued && commands}
       <div class="card reveal" role="status">
         <div class="reveal-head">
-          <h2>探针 <code>{issued.probe}</code> <span class="region num">{issued.region.toUpperCase()}</span></h2>
+          <h2>
+            {rotation ? "已重新签发" : "探针"} <code>{issued.probe}</code> <span class="region num">{issued.region.toUpperCase()}</span>
+          </h2>
           <button class="link-btn" type="button" onclick={closeIssued}>我已保存，关闭</button>
         </div>
         <p class="warn">命令里带着这个探针的令牌，只显示这一次（服务器只保存哈希）。丢了可以重新签发。</p>
         <ol class="steps">
           <li>
-            <strong>填上登录凭据</strong>
-            <span class="muted">探针用它检测 bgm.tv 和 bangumi.tv 的登录状态，告警看的就是这两项</span>
-            {@render credsForm()}
-            {#if !hasCreds && !guestOnly}
-              <button class="link-btn" type="button" onclick={() => (guestOnly = true)}>暂不填，先只检测公开页面</button>
+            <strong>{rotation ? "登录凭据" : "填上登录凭据"}</strong>
+            {#if keepsCookie}
+              <p>
+                这个探针已在检测登录状态。在它原来的服务器上重跑命令会保留 Cookie 和 UA，不用再填。
+                <button class="link-btn" type="button" onclick={() => (changeCookie = true)}>换一个 Cookie</button>
+              </p>
+            {:else}
+              <span class="muted">探针用它检测 bgm.tv 和 bangumi.tv 的登录状态，告警看的就是这两项</span>
+              {@render credsForm()}
+              {#if rotation?.signedIn}
+                <button
+                  class="link-btn"
+                  type="button"
+                  onclick={() => {
+                    changeCookie = false;
+                    cookie = "";
+                  }}>不换了，保留原来的 Cookie</button
+                >
+              {:else if !hasCreds && !guestOnly}
+                <button class="link-btn" type="button" onclick={() => (guestOnly = true)}>暂不填，先只检测公开页面</button>
+              {/if}
+            {/if}
+            {#if rotation && oauthShared}
+              <label class="check">
+                <input type="checkbox" bind:checked={clearApiToken} />
+                <span>
+                  清除服务器上原来的 <code>BGM_API_TOKEN</code>，API 检测改用你的 Bangumi 授权
+                  {#if rotation.apiRefused}<span class="issue">（它现在被 Bangumi 拒绝）</span>{/if}
+                </span>
+              </label>
+            {:else if rotation?.apiRefused}
+              <p class="issue">
+                这个探针的 API 令牌被 Bangumi 拒绝。打开下方「把我的 Bangumi 授权交给我的探针」，或者在命令里换上新的
+                <code>BGM_API_TOKEN</code>。
+              </p>
             {/if}
           </li>
           <li>
-            <strong>在服务器上以 root 运行</strong>
-            <span class="muted">Linux amd64 / arm64；已是 root 可去掉 sudo</span>
-            {#if hasCreds || guestOnly}
-              {#if !hasCreds}
+            <strong>{rotation ? "在这个探针原来的服务器上以 root 运行" : "在服务器上以 root 运行"}</strong>
+            <span class="muted">
+              {rotation ? "令牌之外的设置都会保留；" : "Linux amd64 / arm64；"}已是 root 可去掉 sudo
+            </span>
+            {#if showCommand}
+              {#if !hasCreds && !keepsCookie}
                 <p class="issue">没有 Cookie 时探针只检测公开页面，不参与登录态的判定。之后可以在探针列表里点「加登录凭据」补上。</p>
               {/if}
               <div class="cmd">
@@ -355,7 +432,14 @@
                 <button class="btn small" type="button" onclick={() => copy(commands.install)}>复制</button>
               </div>
               <details>
-                <summary>改用 Docker</summary>
+                <summary>{rotation ? "用 Docker 运行的" : "改用 Docker"}</summary>
+                {#if rotation}
+                  <p>
+                    容器不会保留原来的设置：删掉旧容器后用这条命令重建。原来带了 Cookie、UA 等 <code>-e</code> 参数的话要照旧加上{keepsCookie
+                      ? "，或者点上面的「换一个 Cookie」让页面拼进去"
+                      : ""}。
+                  </p>
+                {/if}
                 <div class="cmd">
                   <pre>{commands.docker}</pre>
                   <button class="btn small" type="button" onclick={() => copy(commands.docker)}>复制</button>
@@ -374,17 +458,30 @@
             {/if}
           </li>
           <li>
-            <strong>等它上线</strong>
+            <strong>{rotation ? "等它换上新令牌" : "等它上线"}</strong>
             <p class="live">
-              {#if issuedOnline && issuedProbe?.signed_in}
-                <span class="status-dot status-ok"></span> 已上线，正在检测登录状态 · 试用期中。这页可以关掉了。
-              {:else if issuedOnline}
-                <span class="status-dot status-ok"></span> 已上线，但只检测公开页面
+              {#if onNewToken && issuedProbe?.signed_in}
+                <span class="status-dot status-ok"></span>
+                {rotation ? "已换上新令牌" : "已上线"}，正在检测登录状态{issuedProbe.standing === "probation" ? " · 试用期中" : ""}。
+              {:else if onNewToken}
+                <span class="status-dot status-ok"></span> {rotation ? "已换上新令牌" : "已上线"}，但只检测公开页面
                 {#if !guestOnly}（带 Cookie 的上报一般在一分钟内到达；一直这样的话，检查 Cookie 是否完整）{/if}
+              {:else if oldStillReporting}
+                <span class="status-dot"></span> 旧进程还在用共享密钥上报。在服务器上运行上面的命令后，这里会变成「已换上新令牌」。
               {:else}
-                <span class="status-dot"></span> 等待首次上报…（运行命令后一分钟内）
+                <span class="status-dot"></span> 等待{rotation ? "用新令牌的" : "首次"}上报…（运行命令后一分钟内）
               {/if}
             </p>
+            {#if onNewToken && rotation?.apiRefused}
+              <p class="live">
+                {#if apiStillRefused}
+                  <span class="status-dot"></span> API 检测的凭证失效标记会在下一次检测成功后解除…
+                {:else}
+                  <span class="status-dot status-ok"></span> API 检测的凭证已恢复。
+                {/if}
+              </p>
+            {/if}
+            {#if issuedDone}<p>这页可以关掉了。</p>{/if}
           </li>
         </ol>
       </div>
@@ -462,7 +559,7 @@
                   {#if p.standing !== "disabled" && !(p.online && p.signed_in)}
                     <button class="link-btn" type="button" onclick={() => openCreds(p.name)}>加登录凭据</button>
                   {/if}
-                  <button class="link-btn" type="button" disabled={busy} onclick={() => rotate(p.name)}>
+                  <button class="link-btn" type="button" disabled={busy} onclick={() => rotate(p)}>
                     {p.standing === "disabled" ? "重新启用" : "重新签发"}
                   </button>
                   {#if p.standing !== "disabled"}
@@ -747,6 +844,8 @@
   summary { color: var(--text-dim); cursor: pointer; }
   .live { display: flex; align-items: center; gap: 6px; color: var(--text) !important; }
   .creds { display: grid; gap: 6px; margin: 8px 0; }
+  .check { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 13px; }
+  .check input { margin-top: 3px; }
   .creds label { display: grid; gap: 4px; font-size: 12px; color: var(--text-faint); }
   .creds textarea, .creds input { width: 100%; font-family: var(--font-mono); font-size: 12px; }
   .badge.guest { border-color: var(--degraded-line); color: var(--text-dim); }

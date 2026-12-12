@@ -177,14 +177,14 @@ impl Monitor {
 
     /// Components on which the engine stopped trusting a probe's
     /// credential, so its votes there are set aside.
-    pub fn probe_issues(&self, probe: &str) -> Vec<(String, &'static str)> {
+    pub fn probe_issues(&self, probe: &str) -> Vec<(String, &'static str, Credential)> {
         let engines = self.engines.lock().expect("engines lock");
         target::ALL
             .iter()
             .filter(|t| {
                 engines.get(&t.key()).and_then(|e| e.credential(probe)).is_some_and(|c| c.state == CredState::Invalid)
             })
-            .map(|t| (t.label.to_string(), "credential"))
+            .map(|t| (t.label.to_string(), "credential", t.credential))
             .collect()
     }
 

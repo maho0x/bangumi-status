@@ -43,6 +43,10 @@ pub struct ProbeIssue {
     pub component: String,
     /// `credential`: its credential is refused while other probes succeed.
     pub reason: String,
+    /// The credential the component is checked with: `cookie`, `bearer`
+    /// (the API token or the shared OAuth grant) or `bearer_or_cookie`.
+    #[serde(default)]
+    pub credential: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -83,6 +87,12 @@ pub struct ConsoleProbe {
     /// ones that alert, never hear from it.
     #[serde(default)]
     pub signed_in: bool,
+    /// Unix seconds of the last report made with the probe's own console
+    /// token; 0 if none since the aggregator started. A legacy shared secret
+    /// still works for any probe, so `last_seen` alone cannot tell whether a
+    /// reissued token is in use yet.
+    #[serde(default)]
+    pub token_seen: i64,
 }
 
 /// `POST /api/console/probes`.

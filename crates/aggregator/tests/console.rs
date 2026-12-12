@@ -218,6 +218,20 @@ async fn operators_manage_their_probes() {
                 .await;
         serde_json::from_slice::<IssuedToken>(&body).unwrap().token
     };
+    // The legacy shared secret still works for any probe, but only the
+    // probe's own token counts as the token being in use.
+    let send_report = |token: &str, r: &Report| {
+        Request::post("/api/v2/probe/report")
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(r).unwrap()))
+            .unwrap()
+    };
+    assert_eq!(send(&router, send_report("legacy", &report("bob-osaka", false))).await.0, StatusCode::OK);
+    let (_, body) = send(&router, get("/api/console/probes", "sb")).await;
+    let list: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
+    let osaka = list.iter().find(|p| p.name == "bob-osaka").unwrap();
+    assert!(osaka.online && osaka.token_seen == 0, "{osaka:?}");
     for (token, r) in [(&issued.token, report("bob-tokyo", true)), (&osaka_token, report("bob-osaka", false))] {
         let req = Request::post("/api/v2/probe/report")
             .header("authorization", format!("Bearer {token}"))
@@ -231,6 +245,7 @@ async fn operators_manage_their_probes() {
     let list: Vec<ConsoleProbe> = serde_json::from_slice(&body).unwrap();
     let signed: Vec<_> = list.iter().map(|p| (p.name.as_str(), p.online, p.signed_in)).collect();
     assert_eq!(signed, [("bob-osaka", true, false), ("bob-tokyo", true, true)]);
+    assert!(list.iter().all(|p| p.token_seen >= now), "{list:?}");
 
     // Others' probes are off limits; rotation revokes the old token.
     assert_eq!(
@@ -365,6 +380,11 @@ async fn operators_manage_their_probes() {
         "{created}"
     );
     assert_eq!(store.probe_chat("bob-nara").await.unwrap().as_deref(), Some("555"));
+    // Reissuing for a probe that already runs signed-in checks: the plain
+    // command, since the installer keeps its cookie.
+    let rotated = bot::respond(&app, "555", "/rotate tokyo").await;
+    assert!(rotated.contains("<code>bob-tokyo</code>") && rotated.contains("已重新启用"), "retired, {rotated}");
+    assert!(rotated.contains("Cookie、UA 等其他设置都会保留") && !rotated.contains("&lt;Cookie&gt;"), "{rotated}");
     bot::respond(&app, "555", "/mute").await;
     assert_eq!(store.probe_chat("bob-nara").await.unwrap(), None, "muted operators get no DMs");
 

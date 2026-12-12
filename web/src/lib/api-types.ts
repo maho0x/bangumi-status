@@ -188,7 +188,12 @@ export type ProbeIssue = { component: string,
 /**
  * `credential`: its credential is refused while other probes succeed.
  */
-reason: string, };
+reason: string, 
+/**
+ * The credential the component is checked with: `cookie`, `bearer`
+ * (the API token or the shared OAuth grant) or `bearer_or_cookie`.
+ */
+credential: string, };
 
 export type ConsoleProbe = { name: string, region: string, 
 /**
@@ -221,7 +226,14 @@ has_token: boolean,
  * one it checks public pages only, and those signed-in components, the
  * ones that alert, never hear from it.
  */
-signed_in: boolean, };
+signed_in: boolean, 
+/**
+ * Unix seconds of the last report made with the probe's own console
+ * token; 0 if none since the aggregator started. A legacy shared secret
+ * still works for any probe, so `last_seen` alone cannot tell whether a
+ * reissued token is in use yet.
+ */
+token_seen: number, };
 
 export type NewProbe = { 
 /**
